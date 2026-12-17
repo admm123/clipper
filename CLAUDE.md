@@ -40,8 +40,9 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   exist, peaks ≥ min_gap apart, LLM refine (start/end + hook title, validated), snapped to
   sentence boundaries; `candidates.json`, `scores.json`, `llm_cache.json`; candidates also go to
   the `clips` DB table. Highlights dialog with timeline chart, play buttons, "Open VOD" links.
-  **Not yet tested with a real Ollama** (not installed on the work machine; tested with a fake
-  server, see git history) and **not tuned on a real Twitch VOD with chat**. Tuning on real
+  Tested with a real Ollama (qwen2.5:3b, CPU) on an 8-min YouTube range: 4 window ratings + 7
+  refined candidates in 3 min (~20 s of work per minute of stream; `rate_windows: false` halves it).
+  **Not tuned on a real Twitch VOD with chat**. Tuning on real
   Twitch VODs is the main open work for Phase 3.
 - [x] **Phase 4** (`steps/fetch_video.py`, `steps/render.py`, `video.py`, `faces.py`, `clips.py`):
   sections downloaded via yt-dlp `download_ranges` (3 in parallel; YouTube throttles partial
@@ -83,7 +84,9 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
 ## Environment notes
 - WSL2 Ubuntu, Python 3.12, `.venv` in the project folder, ffmpeg 6.1 from apt.
   Install: `python3 -m venv .venv && .venv/bin/pip install -e .`; run: `.venv/bin/python -m clipper`.
-- Work network: Twitch and huggingface.co are blocked; YouTube, Kick, PyPI, GitHub and
+- Work network: Twitch, huggingface.co and Ollama's model downloads (r2.cloudflarestorage.com) are
+  blocked; Ollama models can be imported from a ModelScope GGUF with `ollama create` + a ChatML
+  Modelfile (done for qwen2.5:3b on the work machine); YouTube, Kick, PyPI, GitHub and
   modelscope.cn work. At home, the default `model_source: huggingface` should work.
 - CPU benchmark (14 threads), `small` int8: ~4.3× real time with beam 1, ~1.4× with beam 5.
 - GitHub remote: https://github.com/admm123/clipper (public). The commit email is the user's
