@@ -80,31 +80,57 @@ def _download_all(ctx: StepContext, job: dict, todo: list[tuple[float, float]], 
     done = 0
     warnings: list[str] = []
     ctx.progress(0, f"Downloading clip video 0/{len(todo)} ({PARALLEL} at a time)")
+    shift: float | None = 0.0
+    if job.get("platform") in ("twitch", "kick") and ctx.paths.audio.exists():
+        ctx.progress(0, "Checking the VOD's timing")
+        from .. import whisper
+        audio_end = audio_offset + whisper.wav_duration(ctx.paths.audio)
+        shift = video.hls_shift(job["source"], cfg.max_height, ctx.paths.audio, audio_offset, audio_end,
+                                ctx.paths.segments_dir, ctx.log, cfg.cookies_from_browser)
+        if shift is None:
+            ctx.log("could not measure the VOD's timing; downloading 20 s extra around each section")
 
     def one(a: float, b: float) -> dict:
         out = ctx.paths.segments_dir / f"{int(a * 1000):010d}_{int(b * 1000):010d}.mp4"
-        for attempt in (1, 2):
+        reuse = False
+        if out.exists():                    # finished earlier (e.g. before a crash): keep it
+            try:
+                reuse = (media.probe(out)["duration"] or 0) >= (b - a) * 0.95
+            except StepError:
+                reuse = False
+        for attempt in (1, 2, 3):
+            if reuse:
+                ctx.log(f"section {a:.0f}-{b:.0f}s already downloaded, reusing it")
+                break
             try:
                 video.download_section(job["source"], a, b, out, cfg.max_height, ctx.log,
-                                       cfg.cookies_from_browser, ctx._cancel)
+                                       cfg.cookies_from_browser, ctx._cancel, shift=shift)
                 break
-            except StepError:
-                if attempt == 2 or ctx._cancel.is_set():
+            except StepError as e:
+                if attempt == 3 or ctx._cancel.is_set():
                     raise
-                ctx.log(f"section {a:.0f}-{b:.0f}s failed; retrying once")
+                ctx.log(f"section {a:.0f}-{b:.0f}s failed ({e}); retry {attempt}/2")
         t0, conf = (a, 0.0)
         if ctx.paths.audio.exists():
             t0, conf = video.align_segment(out, ctx.paths.audio, audio_offset, a)
-            if abs(t0 - a) > 0.15:
+            if abs(t0 - a) > 3:
                 ctx.log(f"section {a:.1f}s actually starts at {t0:.3f}s (match {conf:.2f})")
         dur = media.probe(out)["duration"] or (b - a)
         return {"path": str(out), "t0": round(t0, 3), "t1": round(t0 + dur, 3), "match": round(conf, 2)}
 
     with ThreadPoolExecutor(PARALLEL) as pool:
         futures = [pool.submit(one, a, b) for a, b in todo]
+        failed: list[str] = []
         try:
             for fut in as_completed(futures):
-                seg = fut.result()
+                try:
+                    seg = fut.result()
+                except Cancelled:
+                    raise
+                except Exception as e:          # one bad section must not lose the others
+                    failed.append(str(e))
+                    ctx.log(f"section failed: {e}")
+                    continue
                 with lock:
                     have.append(seg)
                     ctx.write_json(clip_svc.segments_file(ctx.paths), have)
@@ -112,10 +138,16 @@ def _download_all(ctx: StepContext, job: dict, todo: list[tuple[float, float]], 
                     if seg["match"] and seg["match"] < 0.5:
                         warnings.append(f"Could not verify the timing of the section at {seg['t0']:.0f}s.")
                 ctx.progress(done / len(todo), f"Downloading clip video {done}/{len(todo)} ({PARALLEL} at a time)")
-        except (Cancelled, StepError):
-            ctx._cancel.set()          # stop the other downloads too
+        except Cancelled:
             for f in futures:
                 f.cancel()
             raise
+    if failed and len(failed) == len(todo):
+        raise StepError(f"No clip video could be downloaded: {failed[0]}")
+    if failed:
+        warnings.append(f"{len(failed)} of {len(todo)} clip sections failed to download "
+                        f"({failed[0]}). Rerun “Download clip video” to retry them.")
+        ctx.save_meta(warnings=[w for w in (job.get("meta") or {}).get("warnings") or []
+                                if "clip sections failed" not in w] + warnings[-1:])
     for w in warnings:
         ctx.log("WARNING " + w)

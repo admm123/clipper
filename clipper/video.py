@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -25,9 +26,70 @@ def video_format(max_height: int) -> str:
             f"b[height<={max_height}]/bv*[height<={max_height}]+ba/b")
 
 
+SECTION_STALL_SECONDS = 60
+
+
+def _kill_ffmpeg_writing(stem: Path) -> int:
+    """Kill ffmpeg processes started by this process that write `stem`.* (yt-dlp runs ffmpeg
+    for section downloads and gives no handle to it). Linux/WSL only; elsewhere a no-op."""
+    import os
+    import signal
+    me, killed = os.getpid(), 0
+    proc = Path("/proc")
+    if not proc.exists():
+        return 0
+    for d in proc.iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            status = (d / "status").read_text()
+            ppid = int(next(l.split()[1] for l in status.splitlines() if l.startswith("PPid:")))
+            cmd = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except (OSError, StopIteration, ValueError):
+            continue
+        if ppid == me and "ffmpeg" in cmd.split(" ", 1)[0] and str(stem) in cmd:
+            try:
+                os.kill(int(d.name), signal.SIGKILL)
+                killed += 1
+            except OSError:
+                pass
+    return killed
+
+
+def _salvage(stem: Path, out: Path, want: float, log: Callable[[str], None]) -> bool:
+    """ffmpeg 6.x sometimes hangs on HLS while shutting down, after the file is complete.
+    Keep the file if it is a readable video covering (nearly) the whole section."""
+    for part in sorted(out.parent.glob(stem.name + ".part*")):
+        try:
+            info = media.probe(part)
+        except Exception:
+            continue
+        if info.get("width") and (info.get("duration") or 0) >= want * 0.95:
+            part.replace(out)
+            log(f"{out.name}: ffmpeg hung after finishing; the file is complete, keeping it")
+            return True
+    return False
+
+
+def hls_shift(url: str, max_height: int, audio_wav: Path, audio_offset: float, audio_end: float,
+              work: Path, log: Callable[[str], None], cookies_from_browser: str | None = None) -> float | None:
+    """Measure once per job how the VOD's playlist clock relates to the job's audio
+    (see hls.measure_shift). None when the stream isn't fetched segment by segment."""
+    from . import hls
+    from .download import _base_opts
+    try:
+        pl = hls.load_playlist(hls.resolve_format(url, video_format(max_height), _base_opts(log, cookies_from_browser)))
+    except hls.Unsupported:
+        return None
+    except Exception as e:                      # yt-dlp lookup failed: download_section will report it
+        log(f"timing probe skipped: {e}")
+        return None
+    return hls.measure_shift(pl, audio_wav, audio_offset, audio_end, work, log)
+
+
 def download_section(url: str, start: float, end: float, out: Path, max_height: int,
                      log: Callable[[str], None], cookies_from_browser: str | None = None,
-                     cancel: threading.Event | None = None) -> None:
+                     cancel: threading.Event | None = None, shift: float | None = 0.0) -> None:
     """Download only [start, end] of the VOD's video+audio with yt-dlp (which handles the
     site's cookies, tokens and headers). Streams are copied, not re-encoded."""
     import yt_dlp
@@ -41,6 +103,21 @@ def download_section(url: str, start: float, end: float, out: Path, max_height: 
             raise Cancelled()
 
     stem = out.with_suffix("")
+    # HLS VODs (Twitch, Kick): fetch the segments ourselves; ffmpeg's HLS reader can hang
+    from . import hls
+    try:
+        fmt = hls.resolve_format(url, video_format(max_height), _base_opts(log, cookies_from_browser))
+        pl = hls.load_playlist(fmt)
+        # start/end are audio times; the playlist is `shift` seconds behind (unknown: pad 20 s)
+        pad = 1.5 if shift is not None else 20.0
+        sh = shift or 0.0
+        hls.download_range(pl, start - sh - pad, end - sh + pad, out, log, cancel)
+        return
+    except hls.Unsupported as e:
+        log(f"section {start:.0f}-{end:.0f}s: segment download not possible ({e}); using yt-dlp")
+    except yt_dlp.utils.DownloadError as e:
+        raise StepError(_friendly(e)) from e
+
     opts = {
         **_base_opts(log, cookies_from_browser),
         "format": video_format(max_height),
@@ -51,7 +128,29 @@ def download_section(url: str, start: float, end: float, out: Path, max_height: 
         "progress_hooks": [hook],
         "overwrites": True,
         "quiet": True,
+        # ffmpeg otherwise waits forever when the video server stops answering mid-download
+        "external_downloader_args": {"ffmpeg_i": ["-rw_timeout", "30000000"]},
     }
+
+    # watchdog: ffmpeg gives yt-dlp no progress, so watch the output file instead
+    finished = threading.Event()
+    why: list[str] = []
+
+    def watchdog() -> None:
+        last_size, last_change = -1, time.monotonic()
+        while not finished.wait(3):
+            size = sum(p.stat().st_size for p in out.parent.glob(stem.name + ".part*") if p.exists())
+            if size != last_size:
+                last_size, last_change = size, time.monotonic()
+            if cancel is not None and cancel.is_set():
+                why.append("cancelled")
+            elif time.monotonic() - last_change > SECTION_STALL_SECONDS:
+                why.append("stalled")
+            if why:
+                if _kill_ffmpeg_writing(stem):
+                    log(f"section {start:.0f}-{end:.0f}s: download {why[0]}, stopped ffmpeg")
+                return
+    threading.Thread(target=watchdog, daemon=True, name=f"watch-{stem.name}").start()
     try:
         with yt_dlp.YoutubeDL(opts) as y:
             info = y.extract_info(url, download=True)
@@ -61,7 +160,19 @@ def download_section(url: str, start: float, end: float, out: Path, max_height: 
     except yt_dlp.utils.DownloadError as e:
         if cancel is not None and cancel.is_set():
             raise Cancelled() from e
+        if why == ["stalled"]:
+            if _salvage(stem, out, end - start, log):
+                return
+            raise StepError(f"The download stopped receiving data for {SECTION_STALL_SECONDS} s.") from e
         raise StepError(_friendly(e)) from e
+    finally:
+        finished.set()
+    if cancel is not None and cancel.is_set():
+        raise Cancelled()
+    if why == ["stalled"]:
+        if _salvage(stem, out, end - start, log):
+            return
+        raise StepError(f"The download stopped receiving data for {SECTION_STALL_SECONDS} s.")
     if not got.exists():
         found = sorted(out.parent.glob(stem.name + ".part.*"))
         if not found:

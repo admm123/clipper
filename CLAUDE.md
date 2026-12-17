@@ -50,6 +50,12 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   (`video.align_segment`), `segments.json`; previews 540x960 in blur / split / face layouts;
   facecam box auto-guessed (persistent-edge detection around a stable face) and editable in the
   UI, stored per streamer in `<data_dir>/presets.json`; on-demand re-render endpoint.
+  Twitch/Kick sections are fetched segment by segment (`hls.py`: playlist parse, 4 parallel
+  requests with timeout/retry, local cut) because ffmpeg 6.1's HLS demuxer hangs at random on
+  Kick (same section stalled 3/3 via yt-dlp). A timing probe per job (`hls.measure_shift`) compares
+  the playlist clock with audio.wav. The yt-dlp path (YouTube) has a stall watchdog that kills its
+  ffmpeg after 60 s without file growth and keeps the file if it is already complete. A failed
+  section no longer loses the others; finished files are reused on rerun.
   Lessons: direct ffmpeg on YouTube URLs now returns 403 (needs yt-dlp's cookies), and YouTube
   audio for a time range is downloaded whole (fast) and trimmed locally.
 - [x] **Phase 5** (`captions.py`): ASS file per clip (PlayRes 1080x1920, libass `subtitles` filter
