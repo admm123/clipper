@@ -152,7 +152,8 @@ class JobRunner:
                                          f" Details in {paths.log}")
                 return
             ctx.log(f"[{datetime.now():%H:%M:%S}] done {step.name}")
-            self._finish_step(job_id, step.name, "done", None, progress=1.0)
+            # keep the step's last message (e.g. "Audio 3:12:00 · 41,233 chat messages")
+            self._finish_step(job_id, step.name, "done", ..., progress=1.0)
 
         self.db.update_job(job_id, status="done", current_step=None)
 
@@ -162,9 +163,11 @@ class JobRunner:
             fields["message"] = message
         self.db.update_step(job_id, step, **fields)
 
-    def _finish_step(self, job_id: str, step: str, status: str, message: str | None,
+    def _finish_step(self, job_id: str, step: str, status: str, message,
                      progress: float | None = None) -> None:
-        fields: dict = {"status": status, "message": message, "finished_at": time.time()}
+        fields: dict = {"status": status, "finished_at": time.time()}
+        if message is not ...:
+            fields["message"] = message
         if progress is not None:
             fields["progress"] = progress
         self.db.update_step(job_id, step, **fields)

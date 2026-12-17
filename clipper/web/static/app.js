@@ -35,12 +35,20 @@ async function loadSystem() {
 
   const box = $("#warnings");
   box.replaceChildren();
-  for (const w of s.warnings) {
+  const notes = [...s.warnings];
+  if (info.yt_dlp && info.yt_dlp.message) notes.push(info.yt_dlp.message);
+  for (const w of notes) {
     const div = document.createElement("div");
     div.className = "warning" + (w.startsWith("ffmpeg") ? " bad" : "");
     div.textContent = w;
     box.append(div);
   }
+}
+
+function fmtDur(s) {
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
 // ---- jobs -----------------------------------------------------------------
@@ -60,6 +68,24 @@ function renderJob(job) {
   st.textContent = STATUS_TEXT[job.status] || job.status;
   st.classList.add(job.status);
   $(".source", el).textContent = job.source;
+
+  const m = job.meta || {};
+  const bits = [];
+  if (m.streamer) bits.push(m.streamer);
+  if (m.date) bits.push(new Date(m.date).toLocaleDateString());
+  if (m.duration) bits.push(fmtDur(m.duration));
+  const o = job.options || {};
+  if (o.start != null || o.end != null)
+    bits.push(`range ${fmtDur(o.start || 0)}–${o.end != null ? fmtDur(o.end) : "end"}`);
+  if (m.chat_messages != null) bits.push(`${m.chat_messages.toLocaleString()} chat msgs`);
+  if (m.viewer_clips != null && job.platform === "twitch") bits.push(`${m.viewer_clips} viewer clips`);
+  $(".meta", el).textContent = bits.join(" · ");
+  const wl = $(".warns", el);
+  for (const w of m.warnings || []) {
+    const li = document.createElement("li");
+    li.textContent = w;
+    wl.append(li);
+  }
 
   const active = job.status === "queued" || job.status === "running";
   $(".resume", el).hidden = active || job.status === "done";
@@ -128,6 +154,8 @@ function setupDialog() {
   $("#new-job").onclick = () => {
     err.hidden = true;
     $("#source").value = "";
+    $("#range-start").value = "";
+    $("#range-end").value = "";
     dlg.showModal();
   };
   $("#cancel-new").onclick = () => dlg.close();
@@ -135,7 +163,11 @@ function setupDialog() {
     ev.preventDefault();
     err.hidden = true;
     try {
-      await api("/api/jobs", { method: "POST", body: JSON.stringify({ source: $("#source").value }) });
+      await api("/api/jobs", { method: "POST", body: JSON.stringify({
+        source: $("#source").value,
+        start: $("#range-start").value || null,
+        end: $("#range-end").value || null,
+      }) });
       dlg.close();
       refresh();
     } catch (e) {

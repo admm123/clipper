@@ -16,6 +16,7 @@ from .config import load_config
 from .db import Database
 from .runner import JobRunner
 from .system import detect_system
+from .updates import YtDlpUpdater
 from .web.app import create_app
 
 
@@ -41,7 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     db = Database(cfg.paths.database)
     runner = JobRunner(cfg, db, system)
     runner.start()
-    app = create_app(cfg, db, system, runner)
+    updater = YtDlpUpdater(cfg.download.auto_update_ytdlp)
+    updater.start()
+    app = create_app(cfg, db, system, runner, updater)
 
     url = f"http://{cfg.server.host}:{cfg.server.port}"
     print(f"\n  Open {url} in your browser\n")

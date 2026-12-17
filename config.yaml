@@ -17,6 +17,7 @@ hardware:
 download:
   max_height: 1080
   cookies_from_browser: null   # e.g. "firefox" for sub-only VODs
+  auto_update_ytdlp: true      # check PyPI on start-up; sites change and old yt-dlp breaks
 
 transcribe:
   # Two passes: a fast model over the whole VOD (for scoring),

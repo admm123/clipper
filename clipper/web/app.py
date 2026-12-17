@@ -13,18 +13,22 @@ from .. import __version__
 from ..config import Config
 from ..db import Database
 from ..runner import JobRunner, delete_job_files
-from ..sources import SourceError, parse_source
+from ..sources import SourceError, parse_source, parse_timestamp
 from ..steps import PIPELINE, STEP_NAMES
 from ..system import SystemInfo
+from ..updates import YtDlpUpdater
 
 STATIC = Path(__file__).parent / "static"
 
 
 class NewJob(BaseModel):
     source: str
+    start: str | None = None   # optional time range, e.g. "1:20:00"
+    end: str | None = None
 
 
-def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner) -> FastAPI:
+def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
+               updater: YtDlpUpdater | None = None) -> FastAPI:
     app = FastAPI(title="Clipper", version=__version__, docs_url="/api/docs", redoc_url=None)
 
     def job_or_404(job_id: str) -> dict:
@@ -42,6 +46,7 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner)
         return {
             "version": __version__,
             "system": system.to_dict(),
+            "yt_dlp": updater.to_dict() if updater else None,
             "pipeline": [{"name": s.name, "label": s.label} for s in PIPELINE],
         }
 
@@ -53,9 +58,13 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner)
     def create_job(body: NewJob) -> dict:
         try:
             src = parse_source(body.source)
+            start, end = parse_timestamp(body.start), parse_timestamp(body.end)
         except SourceError as e:
             raise HTTPException(400, str(e))
-        return runner.create_job(src.value, src.source_type, src.platform)
+        if start is not None and end is not None and end <= start:
+            raise HTTPException(400, "End time must be after start time.")
+        options = {k: v for k, v in (("start", start), ("end", end)) if v is not None}
+        return runner.create_job(src.value, src.source_type, src.platform, options)
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str) -> dict:

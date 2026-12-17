@@ -31,6 +31,7 @@ class HardwareCfg(BaseModel):
 class DownloadCfg(BaseModel):
     max_height: int = 1080
     cookies_from_browser: str | None = None
+    auto_update_ytdlp: bool = True
 
 
 class ModelByDevice(BaseModel):

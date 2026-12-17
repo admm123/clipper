@@ -29,6 +29,14 @@
       <label for="source">Twitch / YouTube / Kick link, or a local video file path</label>
       <input id="source" name="source" autocomplete="off" required
              placeholder="https://www.twitch.tv/videos/123456789   or   /mnt/c/Videos/stream.mkv">
+      <details id="range-box">
+        <summary>Only part of the VOD (optional)</summary>
+        <div class="range">
+          <label>From <input id="range-start" placeholder="1:20:00" autocomplete="off"></label>
+          <label>To <input id="range-end" placeholder="2:10:00" autocomplete="off"></label>
+        </div>
+        <p class="muted small">Faster for long streams: only this part is downloaded and analysed.</p>
+      </details>
       <p id="form-error" class="error" hidden></p>
       <div class="row">
         <span class="spacer"></span>
@@ -50,6 +58,8 @@
         <button class="act delete" title="Delete job and its files">Delete</button>
       </div>
       <div class="source muted"></div>
+      <div class="meta muted"></div>
+      <ul class="warns"></ul>
       <ol class="steps"></ol>
       <p class="error" hidden></p>
     </article>

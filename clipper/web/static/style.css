@@ -66,3 +66,13 @@ input { width: 100%; font: inherit; color: var(--text); background: var(--bg);
         border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .row { display: flex; gap: 8px; margin-top: 16px; }
+.job .meta { font-size: 12px; margin: -6px 0 10px; }
+.job .meta:empty { display: none; }
+.warns { margin: 0 0 10px; padding-left: 18px; color: var(--warn); font-size: 12px; }
+.warns:empty { display: none; }
+.small { font-size: 12px; margin: 6px 0 0; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.range { display: flex; gap: 12px; margin-top: 8px; }
+.range label { flex: 1; }
+.range input { margin-top: 4px; }

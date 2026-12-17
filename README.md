@@ -29,12 +29,21 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
 | `fetch_video` | `segments/` (video only around candidates)      | 4     |
 | `render`      | `clips/` previews (9:16 + captions)             | 4–5   |
 
+**Phase 1 notes**
+- Twitch chat and viewer clips come from Twitch's own GraphQL API (`clipper/twitch.py`), not
+  `chat-downloader`, which is unmaintained. If Twitch changes it, the job still continues and
+  shows a warning; only the chat signal is lost.
+- Optional time range in the New job dialog ("From 1:20:00, To 2:10:00") downloads only that part.
+- yt-dlp checks PyPI on start-up and upgrades itself (`download.auto_update_ytdlp`); restart to use it.
+- YouTube: yt-dlp recommends a JavaScript runtime (`deno`) or some formats may be missing.
+  Not needed for Twitch.
+
 Captions are re-transcribed per clip with the accurate model (two-pass). Exports go to `exports/<date>/`.
 
 ## Status
 
 - [x] Phase 0: project, config, ffmpeg/GPU detection, SQLite, job runner with resume, UI shell
-- [ ] Phase 1: downloader
+- [x] Phase 1: downloader (audio + chat + viewer clips, time range, local files, yt-dlp auto-update)
 - [ ] Phase 2: transcription
 - [ ] Phase 3: highlight detection
 - [ ] Phase 4: vertical render
