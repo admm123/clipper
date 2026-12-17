@@ -66,8 +66,14 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   1080x1920 60 fps render → `exports/<date>/<stream>/NN_title.mp4` + `.txt` with title,
   description, hashtags from Ollama or a template). Tested in headless Chromium (Playwright with
   the cached chromium in `~/.cache/ms-playwright`), including drag, crop and re-render.
+- [x] **Upload helper** (`upload.py`, Upload dialog): per-platform text within limits, copy + open
+  upload page (youtube.com/upload, tiktok.com/tiktokstudio/upload, instagram.com), reveal file in
+  Explorer via `wslpath -w` + `explorer.exe /select,`, download, "posted" tick in `meta.posted`.
+  The user decided against API upload: YouTube (videos.insert) and TikTok (Content Posting API) keep
+  uploads from unaudited apps private; Instagram needs a Meta business app. TikTok page untested
+  (TikTok blocked on the work network); Explorer reveal not clicked in tests.
 - Ideas not built yet: zoom/punch-in keyframes, background music, a progress bar per clip in the
-  list during export, direct upload to TikTok/YouTube.
+  list during export.
 
 ## Verified vs not verified
 - Tested: local files, YouTube download (incl. time ranges), transcription with the tiny and

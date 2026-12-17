@@ -87,7 +87,7 @@
     </div>
     <canvas id="hl-chart" height="110"></canvas>
     <div id="hl-legend" class="muted small"></div>
-    <div class="muted small">Keys: ↑ ↓ select · A approve · R reject · E edit · Space play</div>
+    <div class="muted small">Keys: ↑ ↓ select · A approve · R reject · E edit · U upload · Space play</div>
     <audio id="hl-audio" controls preload="none"></audio>
     <div id="hl-list"></div>
   </dialog>
@@ -193,6 +193,34 @@
         </section>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="up-dialog">
+    <div class="tr-head">
+      <h2>Upload</h2>
+      <span class="spacer"></span>
+      <button type="button" id="up-close">Close</button>
+    </div>
+    <p class="muted small">
+      1. Show the video in its folder &nbsp;2. Copy the text and open the platform &nbsp;3. Drag the video
+      into the upload page and paste. Uploading stays manual because YouTube and TikTok keep videos posted
+      by unapproved apps private.
+    </p>
+    <div class="row tight">
+      <b id="up-file" class="up-file"></b>
+      <span class="spacer"></span>
+      <button type="button" id="up-reveal">Show in folder</button>
+      <a id="up-download" class="button" download>Download</a>
+    </div>
+    <details class="up-edit">
+      <summary>Edit title, description and hashtags</summary>
+      <label>Title <input id="up-title" maxlength="200"></label>
+      <label>Description <textarea id="up-desc" rows="3"></textarea></label>
+      <label>Hashtags <input id="up-tags" placeholder="#clips #twitch"></label>
+      <div class="row tight"><button type="button" id="up-save">Save text</button></div>
+    </details>
+    <p id="up-msg" class="muted small"></p>
+    <div id="up-platforms"></div>
   </dialog>
 
   <dialog id="crop-dialog">

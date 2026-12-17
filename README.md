@@ -85,6 +85,10 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
 - **Export approved** renders each approved clip at 1080×1920, 60 fps, −14 LUFS into
   `exports/<date>/<stream>/`, with a `.txt` next to it (title, description, hashtags; written by
   the local LLM when Ollama runs, otherwise from the clip title and transcript).
+- **Upload** (on exported clips, key U): text ready for YouTube Shorts, TikTok and Instagram Reels within
+  each platform's limits, *Copy & open* buttons for each upload page, *Show in folder* (Windows Explorer
+  under WSL), Download, and a "Posted" tick per platform. Uploading itself stays manual: YouTube and
+  TikTok keep videos uploaded by apps they have not audited private.
 
 **Settings**: click **Settings** in the header to change folders, models, language, scoring weights,
 LLM and more. Changes are written to `config.yaml` (comments kept). Most apply immediately;

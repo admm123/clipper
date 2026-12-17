@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import sys
+import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,7 @@ from .. import clips as clip_svc
 from .. import settings as settings_mod
 from ..captions import CAPTION_STYLES, TEXT_FONTS
 from ..export import ExportManager
+from .. import upload as upload_mod
 from ..steps.base import StepError
 from ..system import SystemInfo
 from ..updates import YtDlpUpdater
@@ -42,6 +45,17 @@ class ClipUpdate(BaseModel):
     layout: str | None = None
     edit: dict | None = None           # {captions: {style, position}, texts: [...], crop: [x,y,w,h] | null}
     words: list[dict] | None = None    # corrected caption words [{start, end, word}]
+
+
+class UploadText(BaseModel):
+    title: str
+    description: str = ""
+    hashtags: list[str] = []
+
+
+class PostedUpdate(BaseModel):
+    platform: str
+    posted: bool
 
 
 class PresetUpdate(BaseModel):
@@ -172,7 +186,8 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
         prev = c.get("preview_path")
         return {
             "edited": bool(m.get("edit")), "words_source": m.get("words_source", "fast"),
-            "exported_to": m.get("exported_to"),
+            "exported_to": m.get("exported_to") if m.get("exported_to") and Path(m["exported_to"]).exists() else None,
+            "posted": m.get("posted") or {},
             "id": c["id"], "rank": c["rank"], "start": c["start_s"], "end": c["end_s"],
             "score": c["score"], "title": c["title"], "reason": c["reason"], "status": c["status"],
             "layout": c["layout"], "peak": m.get("peak"), "signals": m.get("signals") or {},
@@ -331,6 +346,68 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
         except Exception as e:      # model download problems etc.
             raise HTTPException(500, str(e))
         return clip_detail(clip_id)
+
+    def exported_or_409(c: dict) -> Path:
+        p = (c.get("meta") or {}).get("exported_to")
+        if not p or not Path(p).exists():
+            raise HTTPException(409, "Export this clip first (approve it, then Export approved).")
+        return Path(p)
+
+    def upload_view(c: dict) -> dict:
+        m = c.get("meta") or {}
+        up = m.get("upload") or {"title": c["title"] or "", "description": "", "hashtags": []}
+        f = upload_mod.fields(up)
+        posted = m.get("posted") or {}
+        return {"id": c["id"], "file": str(exported_or_409(c)), "upload": up,
+                "platforms": [{"id": k, **v, "fields": f[k], "posted": posted.get(k)}
+                              for k, v in upload_mod.PLATFORMS.items()]}
+
+    @app.get("/api/clips/{clip_id}/upload")
+    def clip_upload(clip_id: int) -> dict:
+        c, _ = clip_or_404(clip_id)
+        return upload_view(c)
+
+    @app.put("/api/clips/{clip_id}/upload")
+    def clip_upload_text(clip_id: int, body: UploadText) -> dict:
+        """Edit the title / description / hashtags the export wrote."""
+        c, _ = clip_or_404(clip_id)
+        up = {"title": body.title.strip()[:200], "description": body.description.strip()[:4000],
+              "hashtags": [t.strip() for t in body.hashtags if t.strip()][:30]}
+        db.update_clip(clip_id, meta={**(c.get("meta") or {}), "upload": up})
+        return upload_view(db.get_clip(clip_id))
+
+    @app.post("/api/clips/{clip_id}/posted")
+    def clip_posted(clip_id: int, body: PostedUpdate) -> dict:
+        c, _ = clip_or_404(clip_id)
+        if body.platform not in upload_mod.PLATFORMS:
+            raise HTTPException(400, "Unknown platform")
+        m = dict(c.get("meta") or {})
+        posted = dict(m.get("posted") or {})
+        if body.posted:
+            posted[body.platform] = int(time.time())
+        else:
+            posted.pop(body.platform, None)
+        m["posted"] = posted
+        db.update_clip(clip_id, meta=m)
+        return upload_view(db.get_clip(clip_id))
+
+    @app.post("/api/clips/{clip_id}/reveal")
+    def clip_reveal(clip_id: int) -> dict:
+        """Show the exported video in Explorer / Finder / the file manager."""
+        c, _ = clip_or_404(clip_id)
+        path = exported_or_409(c)
+        try:
+            upload_mod.reveal(path)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise HTTPException(500, f"Could not open the folder: {e}")
+        return {"ok": True}
+
+    @app.get("/api/clips/{clip_id}/file")
+    def clip_file(clip_id: int) -> FileResponse:
+        """The exported MP4 as a download (fallback when the folder cannot be opened)."""
+        c, _ = clip_or_404(clip_id)
+        p = exported_or_409(c)
+        return FileResponse(p, media_type="video/mp4", filename=p.name)
 
     @app.get("/api/caption_styles")
     def caption_styles() -> dict:

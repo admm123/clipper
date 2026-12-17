@@ -411,6 +411,7 @@ function renderCandidates() {
         <button class="approve ok" title="Approve (A)">✓ Approve</button>
         <button class="reject bad" title="Reject (R)">✕ Reject</button>
         <button class="edit" title="Edit (E)">✎ Edit</button>
+        ${c.exported_to ? `<button class="upload primary" title="Copy the text and open YouTube / TikTok / Instagram (U)">Upload${postedMarks(c)}</button>` : ""}
         <button class="play">▶ Audio</button>
         ${link ? `<a class="src" target="_blank" rel="noopener">Open VOD</a>` : ""}
       </div>`;
@@ -422,6 +423,7 @@ function renderCandidates() {
     $(".approve", el).onclick = () => setStatus(c, c.status === "approved" ? "candidate" : "approved");
     $(".reject", el).onclick = () => setStatus(c, c.status === "rejected" ? "candidate" : "rejected");
     $(".edit", el).onclick = () => openEditor(c.id);
+    if (c.exported_to) $(".upload", el).onclick = () => openUpload(c.id);
     el.classList.add(`st-${c.status}`);
     el.onclick = (ev) => { if (!ev.target.closest("button, select, video, a, details")) selectRow(HL.data.candidates.indexOf(c)); };
     const sel = $(".layout", el);
@@ -479,6 +481,16 @@ async function pollExport() {
     box.textContent = st.message + (st.folder ? ` → ${st.folder}` : "") + (st.errors?.length ? ` (${st.errors.join("; ")})` : "");
     box.title = (st.files || []).join("\n");
     updateExportButton();
+    if (st.state === "done" && HL.exportSeen !== st.finished_at) {
+      // refresh rows so exported clips get their Upload button
+      HL.exportSeen = st.finished_at;
+      try {
+        const fresh = await api(`/api/jobs/${HL.job.id}/highlights`);
+        HL.data.candidates = fresh.candidates;
+        renderCandidates();
+        selectRow(HL.sel ?? 0, false);
+      } catch { /* keep the old list */ }
+    }
   } else {
     box.textContent = "";
   }
@@ -495,6 +507,7 @@ function hlKeys(ev) {
   else if (k === "a") setStatus(c, c.status === "approved" ? "candidate" : "approved");
   else if (k === "r") setStatus(c, c.status === "rejected" ? "candidate" : "rejected");
   else if (k === "e" || k === "enter") { openEditor(c.id); ev.preventDefault(); }
+  else if (k === "u" && c.exported_to) openUpload(c.id);
   else if (k === " ") {
     const v = document.querySelectorAll("#hl-list .hl-row")[HL.sel ?? 0]?.querySelector("video");
     if (v) { v.paused ? v.play() : v.pause(); ev.preventDefault(); }
@@ -957,6 +970,126 @@ function setupEditor() {
   setupCrop();
 }
 
+
+// ---- upload helper (manual upload: copy text + open the platform's upload page) ----
+const PLATFORM_ICON = { youtube: "▶", tiktok: "♪", instagram: "◎" };
+
+function postedMarks(c) {
+  const p = Object.keys(c.posted || {});
+  return p.length ? ` <span class="posted-marks">${p.map(k => PLATFORM_ICON[k] || "✓").join("")}</span>` : "";
+}
+
+let UP = null;
+
+async function openUpload(clipId) {
+  try { UP = await api(`/api/clips/${clipId}/upload`); } catch (e) { alert(e.message); return; }
+  fillUpload();
+  if (!$("#up-dialog").open) $("#up-dialog").showModal();
+}
+
+function fillUpload() {
+  $("#up-file").textContent = UP.file.split("/").pop();
+  $("#up-file").title = UP.file;
+  $("#up-download").href = `/api/clips/${UP.id}/file`;
+  $("#up-title").value = UP.upload.title || "";
+  $("#up-desc").value = UP.upload.description || "";
+  $("#up-tags").value = (UP.upload.hashtags || []).join(" ");
+  $("#up-msg").textContent = "";
+  $("#up-platforms").replaceChildren(...UP.platforms.map(p => {
+    const sec = document.createElement("section");
+    sec.className = "up-pl" + (p.posted ? " done" : "");
+    sec.innerHTML = `
+      <div class="row tight">
+        <h3>${PLATFORM_ICON[p.id] || ""} ${p.label}</h3>
+        <span class="spacer"></span>
+        <label class="inline small"><input type="checkbox" class="up-posted"> Posted</label>
+      </div>
+      <p class="muted small">${p.hint}</p>
+      <div class="up-fields"></div>
+      <div class="row tight">
+        <button type="button" class="primary up-go">Copy ${p.fields[0].label.toLowerCase()} &amp; open ${p.label.split(" ")[0]}</button>
+      </div>`;
+    $(".up-posted", sec).checked = !!p.posted;
+    $(".up-posted", sec).onchange = async (ev) => {
+      try {
+        UP = await api(`/api/clips/${UP.id}/posted`, { method: "POST",
+                       body: JSON.stringify({ platform: p.id, posted: ev.target.checked }) });
+        fillUpload();
+        syncPosted();
+      } catch (e) { alert(e.message); }
+    };
+    const box = $(".up-fields", sec);
+    for (const f of p.fields) {
+      const wrap = document.createElement("div");
+      wrap.className = "up-field";
+      wrap.innerHTML = `<div class="row tight"><span class="small">${f.label}</span>
+        <span class="muted small">${f.value.length}/${f.max}</span><span class="spacer"></span>
+        <button type="button" class="up-copy">Copy</button></div>`;
+      const ta = document.createElement(f.name === "title" ? "input" : "textarea");
+      ta.readOnly = true;
+      ta.value = f.value;
+      if (ta.tagName === "TEXTAREA") ta.rows = Math.min(6, f.value.split("\n").length + 1);
+      wrap.append(ta);
+      $(".up-copy", wrap).onclick = (ev) => copyText(f.value, ev.target);
+      box.append(wrap);
+    }
+    $(".up-go", sec).onclick = async (ev) => {
+      await copyText(p.fields[0].value, ev.target, `Copied · ${p.label} opened`);
+      window.open(p.url, "_blank", "noopener");
+    };
+    return sec;
+  }));
+}
+
+async function copyText(text, btn, done = "Copied ✓") {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // clipboard API refused: fall back to a hidden textarea
+    const t = document.createElement("textarea");
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+  if (btn) {
+    const old = btn.textContent;
+    btn.textContent = done;
+    setTimeout(() => { btn.textContent = old; }, 1800);
+  }
+}
+
+function syncPosted() {
+  if (!HL) return;
+  const c = HL.data.candidates.find(x => x.id === UP.id);
+  if (!c) return;
+  c.posted = Object.fromEntries(UP.platforms.filter(p => p.posted).map(p => [p.id, p.posted]));
+  renderCandidates();
+  selectRow(HL.sel ?? 0, false);
+}
+
+async function saveUploadText() {
+  const body = { title: $("#up-title").value, description: $("#up-desc").value,
+                 hashtags: $("#up-tags").value.split(/[\s,]+/).filter(Boolean) };
+  try {
+    UP = await api(`/api/clips/${UP.id}/upload`, { method: "PUT", body: JSON.stringify(body) });
+    fillUpload();
+    $("#up-msg").textContent = "Saved.";
+  } catch (e) { $("#up-msg").textContent = e.message; }
+}
+
+function setupUpload() {
+  $("#up-close").onclick = () => $("#up-dialog").close();
+  $("#up-save").onclick = saveUploadText;
+  $("#up-reveal").onclick = async () => {
+    try {
+      await api(`/api/clips/${UP.id}/reveal`, { method: "POST" });
+      $("#up-msg").textContent = "Opened the folder: drag the video into the upload page.";
+    } catch (e) { $("#up-msg").textContent = e.message + " Use Download instead."; }
+  };
+}
+
 // ---- settings ---------------------------------------------------------------
 let ST = null;   // last GET /api/settings
 
@@ -1142,4 +1275,5 @@ setupSettings();
 setupHighlights();
 setupFacecam();
 setupEditor();
+setupUpload();
 setupDialog();
