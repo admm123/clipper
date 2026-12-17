@@ -1,0 +1,74 @@
+# Clipper: project context
+
+Local stream clipper: Twitch VOD (also YouTube / Kick / local files) → ranked vertical 9:16
+clips with captions. Runs entirely on the user's machine; web UI at http://127.0.0.1:8000.
+The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and pipeline: `README.md`.
+
+## Decisions the user made
+- **Phase by phase**, in the PDF's order (not a thin end-to-end prototype first).
+- **Twitch VODs first**; YouTube / Kick / local files are secondary.
+- **GPU if available, else CPU** (slower). The UI must show which is in use. The work machine has
+  no GPU; config picks model sizes per device (`transcribe.fast_model: {cpu, cuda}`).
+- Plan changes accepted:
+  1. **Twitch viewer clips as a highlight signal** (clips viewers made = votes for a moment).
+  2. **Audio + chat first, video later**: `fetch` downloads audio only; `fetch_video` downloads
+     video only around the chosen highlights. The full VOD video is never downloaded.
+  3. **Two-pass transcription**: fast model over the whole VOD for scoring, accurate model only
+     on chosen clips for captions.
+- Everything is saved under `paths.data_dir` in `config.yaml` (default: project folder).
+- The user prefers plain explanations and wants to be
+  asked when a decision is theirs, with improvement ideas welcome.
+
+## Status (as of 2026-12-17)
+- [x] **Phase 0**: config, ffmpeg/GPU detection, SQLite, background job runner with resume and
+  per-step rerun, UI shell.
+- [x] **Phase 1** (`clipper/steps/fetch.py`): yt-dlp as a library for metadata + audio only;
+  Twitch chat replay and viewer clips via Twitch GQL (`clipper/twitch.py`, not `chat-downloader`,
+  which is unmaintained); YouTube live-chat replay; local files; optional time range; yt-dlp
+  auto-update on start-up (`clipper/updates.py`).
+- [x] **Phase 2** (`clipper/steps/transcribe.py`, `clipper/whisper.py`): faster-whisper with
+  word timestamps and VAD; chunked at quiet points and saved per chunk (resumes after crash or
+  cancel); language locked after the first chunk; own model downloader (progress, SHA-256,
+  resume, `model_source: huggingface | modelscope`); greedy decoding for the fast pass;
+  searchable Transcript dialog with audio playback.
+- [ ] **Phase 3: highlight detection (NEXT)**. See the PDF. Signals scored every 5 s:
+  chat activity vs rolling average (+ emotes such as KEKW / LUL / "clip it"), viewer clips,
+  audio loudness spikes, local LLM (Ollama, e.g. qwen2.5:7b) rating transcript windows. Combine
+  with `scoring.weights`, pick peaks ≥ `min_gap_seconds` apart, have the LLM choose a
+  self-contained 15–60 s start/end and a hook title, and write `candidates.json`. The LLM must be
+  optional (CPU-only machines are slow); check whether Ollama is installed and reachable.
+- [ ] Phase 4: `fetch_video` (segments around candidates) + 9:16 render (face / split / blur).
+- [ ] Phase 5: captions (accurate model, two-pass), burned in.
+- [ ] Phase 6: review UI (approve / reject / adjust) + export to `exports/<date>/`.
+
+## Verified vs not verified
+- Tested: local files, YouTube download (incl. time ranges), transcription with the tiny and
+  small models, chunk resume after cancel, model download from ModelScope, all API endpoints.
+- **Never tested against real Twitch.** The work network blocks every Twitch domain, so the
+  Twitch chat and clips code was only tested with simulated GQL responses. First thing to do on
+  an unblocked network: run a job with a Twitch VOD, e.g. https://www.twitch.tv/videos/2957503924
+  with range 0:00–0:20:00, and check that the fetch step reports chat messages and viewer clips.
+  If GQL fails, `clipper/twitch.py` holds the persisted-query hash, the raw-query fallback and
+  the client id.
+- The Transcript dialog has not been clicked through in a real browser yet.
+
+## Environment notes
+- WSL2 Ubuntu, Python 3.12, `.venv` in the project folder, ffmpeg 6.1 from apt.
+  Install: `python3 -m venv .venv && .venv/bin/pip install -e .`; run: `.venv/bin/python -m clipper`.
+- Work network: Twitch and huggingface.co are blocked; YouTube, Kick, PyPI, GitHub and
+  modelscope.cn work. At home, the default `model_source: huggingface` should work.
+- CPU benchmark (14 threads), `small` int8: ~4.3× real time with beam 1, ~1.4× with beam 5.
+- GitHub remote: https://github.com/admm123/clipper (public). The commit email is the user's
+  personal Gmail; push as the `admm123` account.
+- Not in git (recreate per machine): `.venv/`, `jobs/`, `exports/`, `models/`, `clipper.db`.
+
+## Code conventions
+- Each step in `clipper/steps/` reads earlier steps' files from `jobs/<id>/` (see `JobPaths` in
+  `steps/base.py`) and writes its own, so any step can be rerun alone.
+- Steps report via `ctx.progress(fraction, message)`. Raise `StepError` for user-facing failures
+  and `StepNotReady` for unbuilt steps (the job pauses as "blocked"). Write JSON atomically with
+  `ctx.write_json`.
+- Optional signals (chat, clips, LLM) must never fail a job: add to `meta.warnings` and continue.
+- All timestamps in JSON files are seconds into the original VOD (`meta.audio_offset` is
+  non-zero when a time range was used).
+- UI: vanilla JS in `clipper/web/static/`, FastAPI in `clipper/web/app.py`, bound to 127.0.0.1.
