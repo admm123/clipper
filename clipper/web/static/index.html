@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clipper</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Clipper</h1>
+    <span id="device" class="badge" title="">…</span>
+    <span class="spacer"></span>
+    <button id="new-job" class="primary">New job</button>
+  </header>
+
+  <div id="warnings"></div>
+
+  <main>
+    <section id="jobs"></section>
+    <p id="empty" class="muted" hidden>
+      No jobs yet. Click <b>New job</b> and paste a Twitch VOD link, or the path to a local recording.
+    </p>
+  </main>
+
+  <dialog id="new-job-dialog">
+    <form id="new-job-form" method="dialog">
+      <h2>New job</h2>
+      <label for="source">Twitch / YouTube / Kick link, or a local video file path</label>
+      <input id="source" name="source" autocomplete="off" required
+             placeholder="https://www.twitch.tv/videos/123456789   or   /mnt/c/Videos/stream.mkv">
+      <p id="form-error" class="error" hidden></p>
+      <div class="row">
+        <span class="spacer"></span>
+        <button type="button" id="cancel-new">Cancel</button>
+        <button type="submit" class="primary">Start</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="job-tpl">
+    <article class="job">
+      <div class="job-head">
+        <span class="platform"></span>
+        <span class="title"></span>
+        <span class="status"></span>
+        <span class="spacer"></span>
+        <button class="act resume" hidden>Resume</button>
+        <button class="act cancel" hidden>Cancel</button>
+        <button class="act delete" title="Delete job and its files">Delete</button>
+      </div>
+      <div class="source muted"></div>
+      <ol class="steps"></ol>
+      <p class="error" hidden></p>
+    </article>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

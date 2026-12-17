@@ -1,0 +1,149 @@
+// Clipper UI: jobs list with per-step progress. Polls the API while anything is active.
+"use strict";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+let PIPELINE = [];
+let pollTimer = null;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+// ---- system / header ------------------------------------------------------
+async function loadSystem() {
+  const info = await api("/api/system");
+  PIPELINE = info.pipeline;
+  const s = info.system;
+  const badge = $("#device");
+  if (s.device === "cuda") {
+    badge.textContent = `GPU · ${s.gpu_name || "NVIDIA"}`;
+    badge.className = "badge gpu";
+  } else {
+    badge.textContent = "CPU mode";
+    badge.className = "badge cpu";
+  }
+  badge.title = `Encoder: ${s.encoder} · ffmpeg ${s.ffmpeg_version || "missing"} · ${s.os}`;
+
+  const box = $("#warnings");
+  box.replaceChildren();
+  for (const w of s.warnings) {
+    const div = document.createElement("div");
+    div.className = "warning" + (w.startsWith("ffmpeg") ? " bad" : "");
+    div.textContent = w;
+    box.append(div);
+  }
+}
+
+// ---- jobs -----------------------------------------------------------------
+const STATUS_TEXT = {
+  queued: "Queued", running: "Running", done: "Done", failed: "Failed",
+  blocked: "Paused", cancelled: "Cancelled",
+};
+
+function renderJob(job) {
+  const el = $("#job-tpl").content.firstElementChild.cloneNode(true);
+  el.dataset.id = job.id;
+  const plat = $(".platform", el);
+  plat.textContent = job.platform || "?";
+  plat.classList.add(job.platform || "");
+  $(".title", el).textContent = job.title || job.id;
+  const st = $(".status", el);
+  st.textContent = STATUS_TEXT[job.status] || job.status;
+  st.classList.add(job.status);
+  $(".source", el).textContent = job.source;
+
+  const active = job.status === "queued" || job.status === "running";
+  $(".resume", el).hidden = active || job.status === "done";
+  $(".cancel", el).hidden = !active;
+  $(".delete", el).hidden = active;
+
+  const labels = Object.fromEntries(PIPELINE.map(p => [p.name, p.label]));
+  const ol = $(".steps", el);
+  for (const s of job.steps) {
+    const li = document.createElement("li");
+    li.className = `step ${s.status}`;
+    li.innerHTML = `<div class="name"><span class="dot"></span><span class="lbl"></span></div>
+                    <div class="msg"></div><div class="bar"><i></i></div>`;
+    $(".lbl", li).textContent = labels[s.step] || s.step;
+    $(".msg", li).textContent = s.message || (s.status === "running" ? `${Math.round(s.progress * 100)}%` : "");
+    $(".bar > i", li).style.width = `${Math.round((s.status === "done" ? 1 : s.progress) * 100)}%`;
+    if (!active && (s.status === "done" || s.status === "failed")) {
+      const b = document.createElement("button");
+      b.className = "rerun";
+      b.textContent = "↻";
+      b.title = "Rerun this step and everything after it";
+      b.onclick = () => act(() => api(`/api/jobs/${job.id}/rerun/${s.step}`, { method: "POST" }));
+      li.append(b);
+    }
+    ol.append(li);
+  }
+  if (job.error) {
+    const p = $(".error", el);
+    p.hidden = false;
+    p.textContent = job.error;
+    if (job.status === "blocked") p.style.color = "var(--warn)";
+  }
+
+  $(".resume", el).onclick = () => act(() => api(`/api/jobs/${job.id}/resume`, { method: "POST" }));
+  $(".cancel", el).onclick = () => act(() => api(`/api/jobs/${job.id}/cancel`, { method: "POST" }));
+  $(".delete", el).onclick = () => {
+    if (confirm("Delete this job and all its downloaded files?"))
+      act(() => api(`/api/jobs/${job.id}`, { method: "DELETE" }));
+  };
+  return el;
+}
+
+async function act(fn) {
+  try { await fn(); } catch (e) { alert(e.message); }
+  refresh();
+}
+
+async function refresh() {
+  clearTimeout(pollTimer);
+  let jobs = [];
+  try {
+    jobs = await api("/api/jobs");
+  } catch (e) {
+    console.error(e);
+  }
+  $("#jobs").replaceChildren(...jobs.map(renderJob));
+  $("#empty").hidden = jobs.length > 0;
+  const anyActive = jobs.some(j => j.status === "queued" || j.status === "running");
+  pollTimer = setTimeout(refresh, anyActive ? 1000 : 5000);
+}
+
+// ---- new job dialog -------------------------------------------------------
+function setupDialog() {
+  const dlg = $("#new-job-dialog");
+  const err = $("#form-error");
+  $("#new-job").onclick = () => {
+    err.hidden = true;
+    $("#source").value = "";
+    dlg.showModal();
+  };
+  $("#cancel-new").onclick = () => dlg.close();
+  $("#new-job-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    err.hidden = true;
+    try {
+      await api("/api/jobs", { method: "POST", body: JSON.stringify({ source: $("#source").value }) });
+      dlg.close();
+      refresh();
+    } catch (e) {
+      err.textContent = e.message;
+      err.hidden = false;
+    }
+  };
+}
+
+loadSystem().then(refresh);
+setupDialog();

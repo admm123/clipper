@@ -1,0 +1,42 @@
+# Clipper
+
+Local stream clipper: Twitch / YouTube / Kick VOD → ranked vertical clips with captions.
+Everything runs on your machine. See `Local stream clipper MVP plan.pdf` for the plan.
+
+## Setup (WSL / Ubuntu)
+
+```bash
+sudo apt install ffmpeg          # required
+python3 -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/python -m clipper      # → http://127.0.0.1:8000
+```
+
+The app picks an NVIDIA GPU automatically if one is found (CUDA for whisper, NVENC for
+encoding) and otherwise falls back to CPU with smaller models. The header shows which one is in use.
+Settings live in `config.yaml`.
+
+## Pipeline
+
+Each job lives in `jobs/<job-id>/`. Steps run in order; each reads the previous steps' files,
+so a failed step can be resumed or rerun alone (hover a step → ↻).
+
+| Step          | Output                                          | Phase |
+|---------------|-------------------------------------------------|-------|
+| `fetch`       | `audio.wav`, `chat.json`, `viewer_clips.json`   | 1     |
+| `transcribe`  | `transcript.json` (fast model, whole VOD)       | 2     |
+| `score`       | `candidates.json`                               | 3     |
+| `fetch_video` | `segments/` (video only around candidates)      | 4     |
+| `render`      | `clips/` previews (9:16 + captions)             | 4–5   |
+
+Captions are re-transcribed per clip with the accurate model (two-pass). Exports go to `exports/<date>/`.
+
+## Status
+
+- [x] Phase 0: project, config, ffmpeg/GPU detection, SQLite, job runner with resume, UI shell
+- [ ] Phase 1: downloader
+- [ ] Phase 2: transcription
+- [ ] Phase 3: highlight detection
+- [ ] Phase 4: vertical render
+- [ ] Phase 5: captions
+- [ ] Phase 6: review UI + export

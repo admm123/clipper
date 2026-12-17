@@ -1,0 +1,45 @@
+# Clipper configuration. Relative paths are resolved against this file's folder.
+# Anything left out falls back to the defaults in clipper/config.py.
+
+server:
+  host: 127.0.0.1        # never expose to the internet
+  port: 8000
+  open_browser: false    # true = open the UI on start-up (may not work inside WSL)
+
+paths:
+  jobs_dir: jobs
+  exports_dir: exports
+  database: clipper.db
+
+hardware:
+  device: auto           # auto | cpu | cuda   (auto = NVIDIA GPU if found, else CPU)
+
+download:
+  max_height: 1080
+  cookies_from_browser: null   # e.g. "firefox" for sub-only VODs
+
+transcribe:
+  # Two passes: a fast model over the whole VOD (for scoring),
+  # then an accurate model only over the chosen clips (for captions).
+  fast_model:     {cpu: small,  cuda: large-v3-turbo}
+  caption_model:  {cpu: medium, cuda: large-v3}
+  language: null         # null = auto-detect (German and English both work)
+
+llm:
+  enabled: true
+  ollama_host: http://127.0.0.1:11434
+  model: qwen2.5:7b
+
+scoring:
+  # Weights are tuned in Phase 3; they are normalised so they need not sum to 1.
+  weights: {chat: 0.3, viewer_clips: 0.2, llm: 0.3, audio: 0.2}
+  min_gap_seconds: 60
+  max_candidates: 30
+
+clips:
+  min_seconds: 15
+  max_seconds: 60
+
+render:
+  encoder: auto          # auto | nvenc | x264
+  loudness_lufs: -14

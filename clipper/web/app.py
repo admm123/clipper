@@ -1,0 +1,99 @@
+"""FastAPI backend for the local UI. Bound to 127.0.0.1 only."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .. import __version__
+from ..config import Config
+from ..db import Database
+from ..runner import JobRunner, delete_job_files
+from ..sources import SourceError, parse_source
+from ..steps import PIPELINE, STEP_NAMES
+from ..system import SystemInfo
+
+STATIC = Path(__file__).parent / "static"
+
+
+class NewJob(BaseModel):
+    source: str
+
+
+def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner) -> FastAPI:
+    app = FastAPI(title="Clipper", version=__version__, docs_url="/api/docs", redoc_url=None)
+
+    def job_or_404(job_id: str) -> dict:
+        job = db.get_job(job_id)
+        if not job:
+            raise HTTPException(404, "Job not found")
+        return job
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    @app.get("/api/system")
+    def get_system() -> dict:
+        return {
+            "version": __version__,
+            "system": system.to_dict(),
+            "pipeline": [{"name": s.name, "label": s.label} for s in PIPELINE],
+        }
+
+    @app.get("/api/jobs")
+    def list_jobs() -> list[dict]:
+        return db.list_jobs()
+
+    @app.post("/api/jobs", status_code=201)
+    def create_job(body: NewJob) -> dict:
+        try:
+            src = parse_source(body.source)
+        except SourceError as e:
+            raise HTTPException(400, str(e))
+        return runner.create_job(src.value, src.source_type, src.platform)
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str) -> dict:
+        return job_or_404(job_id)
+
+    @app.post("/api/jobs/{job_id}/resume")
+    def resume(job_id: str) -> dict:
+        job_or_404(job_id)
+        if runner.is_active(job_id):
+            raise HTTPException(409, "Job is already queued or running")
+        runner.resume(job_id)
+        return job_or_404(job_id)
+
+    @app.post("/api/jobs/{job_id}/rerun/{step}")
+    def rerun(job_id: str, step: str) -> dict:
+        job_or_404(job_id)
+        if step not in STEP_NAMES:
+            raise HTTPException(400, f"Unknown step {step}")
+        if runner.is_active(job_id):
+            raise HTTPException(409, "Job is queued or running; cancel it first")
+        runner.rerun_from(job_id, step)
+        return job_or_404(job_id)
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel(job_id: str) -> dict:
+        job = job_or_404(job_id)
+        runner.cancel(job_id)
+        if job["status"] == "queued":
+            db.update_job(job_id, status="cancelled")
+        return job_or_404(job_id)
+
+    @app.delete("/api/jobs/{job_id}", status_code=204)
+    def delete(job_id: str) -> None:
+        job_or_404(job_id)
+        if runner.is_active(job_id):
+            raise HTTPException(409, "Cancel the job before deleting it")
+        db.delete_job(job_id)
+        delete_job_files(runner.job_paths(job_id).root)
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app
