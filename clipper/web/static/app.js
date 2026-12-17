@@ -123,6 +123,9 @@ function renderJob(job) {
     if (job.status === "blocked") p.style.color = "var(--warn)";
   }
 
+  const hlDone = job.steps.some(s => s.step === "score" && s.status === "done");
+  $(".highlights", el).hidden = !hlDone;
+  $(".highlights", el).onclick = () => openHighlights(job);
   const trDone = job.steps.some(s => s.step === "transcribe" && s.status === "done");
   $(".transcript", el).hidden = !trDone;
   $(".transcript", el).onclick = () => openTranscript(job);
@@ -259,6 +262,164 @@ function setupTranscript() {
   };
 }
 
+// ---- highlights -------------------------------------------------------------
+let HL = null;   // {data, job, stopAt}
+const SIG_LABEL = { chat: "chat", viewer_clips: "viewer clips", audio: "loudness", llm: "AI" };
+const SIG_COLOR = { chat: "#a78bfa", viewer_clips: "#f472b6", audio: "#38bdf8", llm: "#facc15" };
+
+function sourceLink(job, t) {
+  const m = job.meta || {};
+  const url = m.webpage_url;
+  if (!url || job.source_type === "file") return null;
+  t = Math.max(0, Math.floor(t));
+  if (job.platform === "twitch") {
+    const h = Math.floor(t / 3600), mi = Math.floor((t % 3600) / 60), s = t % 60;
+    return `${url.split("?")[0]}?t=${h}h${mi}m${s}s`;
+  }
+  if (job.platform === "youtube") return `${url}${url.includes("?") ? "&" : "?"}t=${t}s`;
+  return url;
+}
+
+async function openHighlights(job) {
+  const dlg = $("#hl-dialog");
+  $("#hl-title").textContent = job.title || job.id;
+  $("#hl-list").textContent = "Loading…";
+  $("#hl-audio").src = `/api/jobs/${job.id}/audio`;
+  dlg.showModal();
+  let data;
+  try { data = await api(`/api/jobs/${job.id}/highlights`); }
+  catch (e) { $("#hl-list").textContent = e.message; return; }
+  HL = { data, job, stopAt: null };
+  const w = data.scores?.weights || {};
+  $("#hl-legend").innerHTML = "Signals: " + Object.entries(w).map(([k, v]) =>
+    `<span class="sig-dot" style="background:${SIG_COLOR[k] || "#888"}"></span>${SIG_LABEL[k] || k} ${Math.round(v * 100)}%`
+  ).join(" &nbsp; ") + " &nbsp;·&nbsp; click the chart to listen there";
+  drawChart();
+  renderCandidates();
+}
+
+function drawChart() {
+  const cv = $("#hl-chart");
+  const s = HL?.data.scores;
+  if (!s) { cv.hidden = true; return; }
+  cv.hidden = false;
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = 110;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d");
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, W, H);
+  const n = s.combined.length;
+  const x = i => (i / Math.max(1, n - 1)) * W;
+  const y = v => H - 14 - v * (H - 24);
+  const max = Math.max(...s.combined, 0.01);
+  // individual signals, faint
+  for (const k of Object.keys(s.weights || {})) {
+    if (!s[k]) continue;
+    g.strokeStyle = (SIG_COLOR[k] || "#888") + "55";
+    g.lineWidth = 1;
+    g.beginPath();
+    s[k].forEach((v, i) => (i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v))));
+    g.stroke();
+  }
+  // combined, filled
+  g.fillStyle = "#8b5cf633";
+  g.strokeStyle = "#8b5cf6";
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(0, y(0));
+  s.combined.forEach((v, i) => g.lineTo(x(i), y(v / max)));
+  g.lineTo(W, y(0));
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  s.combined.forEach((v, i) => (i ? g.lineTo(x(i), y(v / max)) : g.moveTo(x(i), y(v / max))));
+  g.stroke();
+  // candidates
+  const tx = t => ((t - s.t0) / (n * s.bin)) * W;
+  g.font = "10px system-ui";
+  g.textAlign = "center";
+  for (const c of HL.data.candidates) {
+    g.fillStyle = "#22c55e44";
+    g.fillRect(tx(c.start), 0, Math.max(2, tx(c.end) - tx(c.start)), H - 14);
+    g.fillStyle = "#e6e8ec";
+    g.fillText(String(c.rank), tx(c.peak), 10);
+  }
+  // time axis
+  g.fillStyle = "#8b919c";
+  const total = n * s.bin;
+  for (let k = 0; k <= 6; k++) {
+    const t = s.t0 + (total * k) / 6;
+    g.textAlign = k === 0 ? "left" : k === 6 ? "right" : "center";
+    g.fillText(fmtDur(t), (k / 6) * W, H - 2);
+  }
+  // playhead
+  const a = $("#hl-audio");
+  if (!isNaN(a.currentTime) && a.currentTime > 0) {
+    g.fillStyle = "#ef4444";
+    g.fillRect(tx(a.currentTime + s.t0), 0, 1.5, H - 14);
+  }
+  cv.onclick = (ev) => {
+    const r = cv.getBoundingClientRect();
+    const t = s.t0 + ((ev.clientX - r.left) / r.width) * total;
+    playRange(t - s.t0, null);
+  };
+}
+
+function playRange(audioStart, audioEnd) {
+  const a = $("#hl-audio");
+  HL.stopAt = audioEnd;
+  a.currentTime = Math.max(0, audioStart);
+  a.play();
+}
+
+function renderCandidates() {
+  const list = $("#hl-list");
+  const cands = HL.data.candidates;
+  if (!cands.length) { list.textContent = "No highlights found."; return; }
+  const top = Math.max(...cands.map(c => c.score), 0.001);
+  const off = HL.data.scores?.t0 || 0;
+  list.replaceChildren(...cands.map(c => {
+    const el = document.createElement("div");
+    el.className = "hl-row";
+    const link = sourceLink(HL.job, c.start);
+    const chips = Object.entries(c.signals).filter(([, v]) => v >= 0.2).map(([k, v]) =>
+      `<span class="chip" style="border-color:${SIG_COLOR[k]}88">${SIG_LABEL[k] || k} ${Math.round(v * 100)}</span>`).join("");
+    el.innerHTML = `
+      <div class="hl-rank">${c.rank}</div>
+      <div class="hl-main">
+        <div class="hl-top"><b class="hl-t"></b><span class="spacer"></span>
+          <span class="muted small">${fmtDur(c.start)} – ${fmtDur(c.end)} · ${Math.round(c.end - c.start)} s</span></div>
+        <div class="hl-reason muted"></div>
+        <div class="hl-meta"><span class="score-bar"><i style="width:${Math.round((c.score / top) * 100)}%"></i></span>${chips}</div>
+        <details><summary>Transcript</summary><p class="hl-text"></p></details>
+      </div>
+      <div class="hl-actions">
+        <button class="play">▶ Play</button>
+        ${link ? `<a class="src" target="_blank" rel="noopener">Open VOD</a>` : ""}
+      </div>`;
+    $(".hl-t", el).textContent = c.title;
+    $(".hl-reason", el).textContent = c.reason;
+    $(".hl-text", el).textContent = c.transcript || "(no speech)";
+    if (link) $(".src", el).href = link;
+    $(".play", el).onclick = () => playRange(c.start - off, c.end - off);
+    return el;
+  }));
+}
+
+function setupHighlights() {
+  const dlg = $("#hl-dialog");
+  const a = $("#hl-audio");
+  $("#hl-close").onclick = () => dlg.close();
+  dlg.addEventListener("close", () => { a.pause(); a.removeAttribute("src"); a.load(); HL = null; });
+  a.ontimeupdate = () => {
+    if (!HL) return;
+    if (HL.stopAt != null && a.currentTime >= HL.stopAt) { a.pause(); HL.stopAt = null; }
+    drawChart();
+  };
+  window.addEventListener("resize", () => HL && drawChart());
+}
+
 // ---- settings ---------------------------------------------------------------
 let ST = null;   // last GET /api/settings
 
@@ -277,6 +438,10 @@ function fieldInput(f, value) {
     input = document.createElement("input");
     input.type = "checkbox";
     input.checked = !!value;
+  } else if (f.type === "list") {
+    input = document.createElement("textarea");
+    input.rows = 2;
+    input.value = (value || []).join(", ");
   } else if (f.type === "select" || f.type === "model") {
     input = document.createElement("select");
     const opts = f.options.map(o => [...o]);
@@ -312,6 +477,7 @@ function fieldInput(f, value) {
 function readInput(input) {
   if (input.dataset.type === "bool") return input.checked;
   if (input.dataset.type === "number") return input.value === "" ? null : Number(input.value);
+  if (input.dataset.type === "list") return input.value.split(",").map(s => s.trim()).filter(Boolean);
   return input.value;
 }
 
@@ -355,7 +521,7 @@ function renderSettings() {
       }
       if (f.key === "hardware.device")
         text = `Detected: ${ST.detected.gpu ? "GPU · " + ST.detected.gpu : "no NVIDIA GPU, CPU"} · ${text}`;
-      if (f.key === "llm.model")
+      if (f.key === "llm.model.cpu")
         text = (ST.ollama_models ? `Installed in Ollama: ${ST.ollama_models.join(", ") || "none"}`
                                  : "Ollama is not reachable at the address above") + ` · ${text}`;
       hint.textContent = text;
@@ -386,7 +552,8 @@ async function saveSettings(ev) {
     if (!input.dataset.type) continue;
     const v = readInput(input);
     const old = ST.values[input.dataset.key];
-    if (String(v ?? "") !== String(old ?? "")) changes[input.dataset.key] = v;
+    if (JSON.stringify(v ?? "") !== JSON.stringify(old ?? "") && String(v ?? "") !== String(old ?? ""))
+      changes[input.dataset.key] = v;
   }
   if (!Object.keys(changes).length) { $("#st-saved").textContent = "Nothing changed."; return; }
   const res = await fetch("/api/settings", {
@@ -435,4 +602,5 @@ function setupSettings() {
 loadSystem().then(refresh);
 setupTranscript();
 setupSettings();
+setupHighlights();
 setupDialog();

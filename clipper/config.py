@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_DIR / "config.yaml"
@@ -56,10 +56,23 @@ class TranscribeCfg(BaseModel):
     caption_beam_size: int = 5
 
 
+DEFAULT_HYPE = ["KEKW", "LUL", "LULW", "OMEGALUL", "LMAO", "LOL", "XD", "Pog", "PogU", "POGGERS",
+                "PogChamp", "monkaS", "monkaW", "Kappa", "EZ", "W", "clip", "clip it", "CLIP IT",
+                "haha", "hahaha", "xD", "OMG", "WTF", "no way", "wow", "Sadge", "PepeLaugh", "ICANT"]
+
+
 class LlmCfg(BaseModel):
     enabled: bool = True
     ollama_host: str = "http://127.0.0.1:11434"
-    model: str = "qwen2.5:7b"
+    model: ModelByDevice = ModelByDevice(cpu="qwen2.5:3b", cuda="qwen2.5:7b")
+    rate_windows: bool = True     # rate every transcript window (finds quiet moments; slow on CPU)
+    window_seconds: float = 150
+    refine: bool = True           # pick exact start/end + hook title per candidate
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _one_model_for_both(cls, v):
+        return {"cpu": v, "cuda": v} if isinstance(v, str) else v
 
 
 class ScoringCfg(BaseModel):
@@ -68,6 +81,9 @@ class ScoringCfg(BaseModel):
     )
     min_gap_seconds: float = 60
     max_candidates: int = 30
+    bin_seconds: float = 5
+    chat_lag_seconds: float = 5   # viewers type a few seconds after the moment happened
+    hype_terms: list[str] = Field(default_factory=lambda: list(DEFAULT_HYPE))
 
 
 class ClipsCfg(BaseModel):

@@ -44,6 +44,18 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
 - Speed on this 14-thread CPU with `small`: about 4× real time (a 3-hour stream ≈ 40–45 min).
 - Click **Transcript** on a job to search it and play the audio from any line.
 
+**Phase 3 notes**
+- Signals on a 5 s grid: chat activity vs the stream's own baseline (+ hype words, shifted back by the
+  chat delay), viewer clips weighted by views, loudness spikes vs the surrounding 2 minutes, and an
+  optional local LLM rating transcript windows. Missing signals hand their weight to the others.
+- The LLM (Ollama) also picks a self-contained start/end and writes a hook title per candidate.
+  Without it, clips are cut around the peak and snapped to sentence boundaries.
+- LLM answers are cached in `llm_cache.json`, so rerunning **Find highlights** after changing weights is instant.
+- Install Ollama (optional): `curl -fsSL https://ollama.com/install.sh | sh`, then
+  `ollama pull qwen2.5:3b` (CPU) or `ollama pull qwen2.5:7b` (GPU).
+- Click **Highlights** on a job: score timeline, ranked moments with reasons, play button, and a link
+  that opens the VOD at that moment.
+
 **Settings**: click **Settings** in the header to change folders, models, language, scoring weights,
 LLM and more. Changes are written to `config.yaml` (comments kept). Most apply immediately;
 folders, device, encoder and port need a restart, which the Settings page can do.
@@ -58,7 +70,7 @@ Captions are re-transcribed per clip with the accurate model (two-pass). Exports
 - [x] Phase 0: project, config, ffmpeg/GPU detection, SQLite, job runner with resume, UI shell
 - [x] Phase 1: downloader (audio + chat + viewer clips, time range, local files, yt-dlp auto-update)
 - [x] Phase 2: transcription (chunked + resumable, word timestamps, searchable transcript with audio playback)
-- [ ] Phase 3: highlight detection
+- [x] Phase 3: highlight detection (chat, viewer clips, loudness, optional local LLM; Highlights view)
 - [ ] Phase 4: vertical render
 - [ ] Phase 5: captions
 - [ ] Phase 6: review UI + export

@@ -35,13 +35,15 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   back with ruamel.yaml (comments kept), validated with the pydantic models, applied live except
   restart-only keys (paths, device, encoder, port); `/api/restart` re-execs the process. New
   config options must also be added to `SPEC` in `settings.py`.
-- [ ] **Phase 3: highlight detection (NEXT)**. See the PDF. Signals scored every 5 s:
-  chat activity vs rolling average (+ emotes such as KEKW / LUL / "clip it"), viewer clips,
-  audio loudness spikes, local LLM (Ollama, e.g. qwen2.5:7b) rating transcript windows. Combine
-  with `scoring.weights`, pick peaks ≥ `min_gap_seconds` apart, have the LLM choose a
-  self-contained 15–60 s start/end and a hook title, and write `candidates.json`. The LLM must be
-  optional (CPU-only machines are slow); check whether Ollama is installed and reachable.
-- [ ] Phase 4: `fetch_video` (segments around candidates) + 9:16 render (face / split / blur).
+- [x] **Phase 3** (`clipper/steps/score.py`, `clipper/signals.py`, `clipper/llm.py`): chat /
+  viewer-clips / loudness / LLM curves on a 5 s grid, weights normalised over the signals that
+  exist, peaks ≥ min_gap apart, LLM refine (start/end + hook title, validated), snapped to
+  sentence boundaries; `candidates.json`, `scores.json`, `llm_cache.json`; candidates also go to
+  the `clips` DB table. Highlights dialog with timeline chart, play buttons, "Open VOD" links.
+  **Not yet tested with a real Ollama** (not installed on the work machine; tested with a fake
+  server, see git history) and **not tuned on a real Twitch VOD with chat**. Tuning on real
+  Twitch VODs is the main open work for Phase 3.
+- [ ] **Phase 4 (NEXT)**: `fetch_video` (segments around candidates) + 9:16 render (face / split / blur).
 - [ ] Phase 5: captions (accurate model, two-pass), burned in.
 - [ ] Phase 6: review UI (approve / reject / adjust) + export to `exports/<date>/`.
 

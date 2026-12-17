@@ -126,6 +126,20 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
             raise HTTPException(404, "No transcript yet")
         return FileResponse(p, media_type="application/json")
 
+    @app.get("/api/jobs/{job_id}/highlights")
+    def highlights(job_id: str) -> dict:
+        job = job_or_404(job_id)
+        paths = runner.job_paths(job_id)
+        if not paths.candidates.exists():
+            raise HTTPException(404, "No highlights yet")
+        import json as _json
+        scores_file = paths.root / "scores.json"
+        return {
+            "candidates": _json.loads(paths.candidates.read_text(encoding="utf-8")),
+            "scores": _json.loads(scores_file.read_text(encoding="utf-8")) if scores_file.exists() else None,
+            "meta": job["meta"], "platform": job["platform"],
+        }
+
     @app.get("/api/jobs/{job_id}/audio")
     def audio(job_id: str) -> FileResponse:
         """The job's audio, so the transcript view can play from any line (supports seeking)."""

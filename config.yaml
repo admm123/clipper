@@ -40,13 +40,19 @@ transcribe:
 llm:
   enabled: true
   ollama_host: http://127.0.0.1:11434
-  model: qwen2.5:7b
+  model: {cpu: qwen2.5:3b, cuda: qwen2.5:7b}   # Ollama model names; 3b is ~2x faster on CPU
+  rate_windows: true     # rate every transcript window: finds quiet moments, but slow on CPU
+  window_seconds: 150
+  refine: true           # AI picks exact start/end and writes a hook title per candidate
 
 scoring:
   # Weights are tuned in Phase 3; they are normalised so they need not sum to 1.
   weights: {chat: 0.3, viewer_clips: 0.2, llm: 0.3, audio: 0.2}
   min_gap_seconds: 60
   max_candidates: 30
+  bin_seconds: 5
+  chat_lag_seconds: 5    # viewers type a few seconds after the moment happened
+  # hype_terms: [KEKW, LUL, OMEGALUL, ...]   # chat words that count extra (default list in config.py)
 
 clips:
   min_seconds: 15

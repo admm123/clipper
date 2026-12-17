@@ -71,6 +71,18 @@
     </form>
   </dialog>
 
+  <dialog id="hl-dialog">
+    <div class="tr-head">
+      <h2 id="hl-title">Highlights</h2>
+      <span class="spacer"></span>
+      <button type="button" id="hl-close">Close</button>
+    </div>
+    <canvas id="hl-chart" height="110"></canvas>
+    <div id="hl-legend" class="muted small"></div>
+    <audio id="hl-audio" controls preload="none"></audio>
+    <div id="hl-list"></div>
+  </dialog>
+
   <dialog id="tr-dialog">
     <div class="tr-head">
       <h2 id="tr-title">Transcript</h2>
@@ -93,6 +105,7 @@
         <span class="title"></span>
         <span class="status"></span>
         <span class="spacer"></span>
+        <button class="act highlights primary" hidden>Highlights</button>
         <button class="act transcript" hidden>Transcript</button>
         <button class="act resume" hidden>Resume</button>
         <button class="act cancel" hidden>Cancel</button>

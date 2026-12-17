@@ -91,6 +91,12 @@ SPEC: list[dict] = [
          "help": "Weights don't need to add up to 1; they are normalised."},
         {"key": "scoring.max_candidates", "label": "Max candidates per VOD", "type": "number", "min": 1, "max": 100, "step": 1},
         {"key": "scoring.min_gap_seconds", "label": "Min gap between highlights (s)", "type": "number", "min": 0, "max": 600, "step": 5},
+        {"key": "scoring.chat_lag_seconds", "label": "Chat delay (s)", "type": "number", "min": 0, "max": 30,
+         "step": 1, "help": "Viewers type a few seconds after the moment; the chat curve is moved back by this."},
+        {"key": "scoring.hype_terms", "label": "Hype words in chat", "type": "list",
+         "help": "Messages with these words count extra. Comma-separated; add your streamer's emotes."},
+        {"key": "scoring.bin_seconds", "label": "Scoring resolution (s)", "type": "number", "min": 1, "max": 30,
+         "step": 1, "advanced": True},
         {"key": "clips.min_seconds", "label": "Min clip length (s)", "type": "number", "min": 5, "max": 180, "step": 1},
         {"key": "clips.max_seconds", "label": "Max clip length (s)", "type": "number", "min": 5, "max": 180, "step": 1},
     ]},
@@ -98,8 +104,16 @@ SPEC: list[dict] = [
         {"key": "llm.enabled", "label": "Use the LLM", "type": "bool",
          "help": "Rates transcript windows and writes hook titles. Slow on CPU; highlights still work without it."},
         {"key": "llm.ollama_host", "label": "Ollama address", "type": "text"},
-        {"key": "llm.model", "label": "Model", "type": "text", "suggest": "ollama",
-         "help": "An Ollama model name, e.g. qwen2.5:7b or llama3.1:8b."},
+        {"key": "llm.model.cpu", "label": "Model (CPU)", "type": "text", "suggest": "ollama",
+         "help": "An Ollama model name. Small models (qwen2.5:3b) are about 2× faster on CPU."},
+        {"key": "llm.model.cuda", "label": "Model (GPU)", "type": "text", "suggest": "ollama",
+         "help": "e.g. qwen2.5:7b or llama3.1:8b."},
+        {"key": "llm.rate_windows", "label": "Rate the whole transcript", "type": "bool",
+         "help": "Finds good moments that have no chat or noise. The slowest part on CPU."},
+        {"key": "llm.refine", "label": "Pick exact cuts + titles", "type": "bool",
+         "help": "Per candidate: a self-contained start/end and a hook title."},
+        {"key": "llm.window_seconds", "label": "Rating window (s)", "type": "number", "min": 30, "max": 600,
+         "step": 10, "advanced": True},
     ]},
     {"title": "Render", "fields": [
         {"key": "render.loudness_lufs", "label": "Loudness target (LUFS)", "type": "number", "min": -30,
@@ -124,11 +138,14 @@ def _get(d: dict, key: str) -> Any:
     return d
 
 
-def _set(d: dict, key: str, value: Any) -> None:
+def _set(d: dict, key: str, value: Any, defaults: dict | None = None) -> None:
+    """Set a dotted key. A missing parent is filled from `defaults`, so setting
+    llm.model.cpu alone still leaves a complete {cpu, cuda} pair."""
     parts = key.split(".")
-    for part in parts[:-1]:
+    for depth, part in enumerate(parts[:-1]):
         if part not in d or not isinstance(d[part], dict):
-            d[part] = {}
+            sub = _get(defaults or {}, ".".join(parts[: depth + 1]))
+            d[part] = copy.deepcopy(sub) if depth == len(parts) - 2 and isinstance(sub, dict) else {}
         d = d[part]
     d[parts[-1]] = value
 
@@ -160,6 +177,9 @@ def _coerce(key: str, value: Any) -> Any:
         return int(num) if f.get("step", 1) == 1 and num.is_integer() else num
     if f["type"] == "bool":
         return bool(value)
+    if f["type"] == "list":
+        items = value if isinstance(value, list) else str(value or "").split(",")
+        return [str(x).strip() for x in items if str(x).strip()]
     if f["type"] == "path" and not str(value or "").strip():
         raise SettingsError({key: "can't be empty (use . for the current folder)"})
     if f["type"] == "select" and isinstance(f["options"][0][0], int):
@@ -185,8 +205,9 @@ def save(path: Path, changes: dict[str, Any]) -> Config:
 
     data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
     data = copy.deepcopy(data or {})
+    defaults = Config.model_validate(data).model_dump(mode="json")
     for k, v in changes.items():
-        _set(data, k, v)
+        _set(data, k, v, defaults)
     try:
         cfg = Config.model_validate(data)
     except ValidationError as e:
@@ -222,7 +243,7 @@ def save(path: Path, changes: dict[str, Any]) -> Config:
         from ruamel.yaml.comments import CommentedMap
         doc = CommentedMap()
     for k, v in changes.items():
-        _set(doc, k, v)
+        _set(doc, k, v, defaults)
     buf = io.StringIO()
     y.dump(doc, buf)
     tmp = path.with_suffix(".yaml.tmp")

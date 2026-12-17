@@ -155,6 +155,23 @@ class Database:
                 (job_id, pos["position"]),
             )
 
+    # ---- clips --------------------------------------------------------------
+    def replace_candidates(self, job_id: str, cands: list[dict]) -> None:
+        """Replace the job's candidate clips (approved/rejected ones are kept)."""
+        with self.conn() as c:
+            c.execute("DELETE FROM clips WHERE job_id = ? AND status = 'candidate'", (job_id,))
+            c.executemany(
+                "INSERT INTO clips (job_id, rank, start_s, end_s, score, reason, title, meta)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(job_id, x["rank"], x["start"], x["end"], x["score"], x["reason"], x["title"],
+                  json.dumps({"signals": x["signals"], "peak": x["peak"]})) for x in cands],
+            )
+
+    def list_clips(self, job_id: str) -> list[dict]:
+        with self.conn() as c:
+            return [_row(r) for r in c.execute(  # type: ignore[misc]
+                "SELECT * FROM clips WHERE job_id = ? ORDER BY rank", (job_id,))]
+
     def mark_interrupted(self) -> None:
         """On start-up, anything still 'running' was killed by a restart."""
         with self.conn() as c:
