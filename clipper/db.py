@@ -164,8 +164,20 @@ class Database:
                 "INSERT INTO clips (job_id, rank, start_s, end_s, score, reason, title, meta)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [(job_id, x["rank"], x["start"], x["end"], x["score"], x["reason"], x["title"],
-                  json.dumps({"signals": x["signals"], "peak": x["peak"]})) for x in cands],
+                  json.dumps({"signals": x["signals"], "peak": x["peak"], "transcript": x.get("transcript", "")}))
+                 for x in cands],
             )
+
+    def get_clip(self, clip_id: int) -> dict | None:
+        with self.conn() as c:
+            return _row(c.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone())
+
+    def update_clip(self, clip_id: int, **fields: Any) -> None:
+        if "meta" in fields:
+            fields["meta"] = json.dumps(fields["meta"])
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.conn() as c:
+            c.execute(f"UPDATE clips SET {cols} WHERE id = ?", (*fields.values(), clip_id))
 
     def list_clips(self, job_id: str) -> list[dict]:
         with self.conn() as c:

@@ -56,6 +56,16 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
 - Click **Highlights** on a job: score timeline, ranked moments with reasons, play button, and a link
   that opens the VOD at that moment.
 
+**Phase 4 notes**
+- Only the video around each highlight is downloaded (plus `download.segment_padding` seconds each side),
+  3 sections at a time, through yt-dlp. Each section's timing is verified by matching its audio.
+- Previews are 540×960 and take ~6–8 s per 30 s clip on this CPU. Pick another layout per clip in
+  Highlights and it re-renders right away.
+- Layouts: **blurred fill** (safe default), **split screen** (facecam on top, gameplay below; the facecam
+  box is guessed automatically and can be redrawn with **Facecam…**, saved per streamer in
+  `presets.json`), **follow face** (OpenCV YuNet, smoothed with a dead zone).
+- YouTube needs a JavaScript runtime or it throttles downloads; `deno` is installed as a dependency.
+
 **Settings**: click **Settings** in the header to change folders, models, language, scoring weights,
 LLM and more. Changes are written to `config.yaml` (comments kept). Most apply immediately;
 folders, device, encoder and port need a restart, which the Settings page can do.
@@ -71,6 +81,6 @@ Captions are re-transcribed per clip with the accurate model (two-pass). Exports
 - [x] Phase 1: downloader (audio + chat + viewer clips, time range, local files, yt-dlp auto-update)
 - [x] Phase 2: transcription (chunked + resumable, word timestamps, searchable transcript with audio playback)
 - [x] Phase 3: highlight detection (chat, viewer clips, loudness, optional local LLM; Highlights view)
-- [ ] Phase 4: vertical render
+- [x] Phase 4: video sections + vertical 9:16 previews (blur / split screen / face-follow)
 - [ ] Phase 5: captions
 - [ ] Phase 6: review UI + export

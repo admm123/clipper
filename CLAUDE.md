@@ -43,8 +43,15 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   **Not yet tested with a real Ollama** (not installed on the work machine; tested with a fake
   server, see git history) and **not tuned on a real Twitch VOD with chat**. Tuning on real
   Twitch VODs is the main open work for Phase 3.
-- [ ] **Phase 4 (NEXT)**: `fetch_video` (segments around candidates) + 9:16 render (face / split / blur).
-- [ ] Phase 5: captions (accurate model, two-pass), burned in.
+- [x] **Phase 4** (`steps/fetch_video.py`, `steps/render.py`, `video.py`, `faces.py`, `clips.py`):
+  sections downloaded via yt-dlp `download_ranges` (3 in parallel; YouTube throttles partial
+  downloads to ~0.6x playback per connection), timing verified by audio cross-correlation
+  (`video.align_segment`), `segments.json`; previews 540x960 in blur / split / face layouts;
+  facecam box auto-guessed (persistent-edge detection around a stable face) and editable in the
+  UI, stored per streamer in `<data_dir>/presets.json`; on-demand re-render endpoint.
+  Lessons: direct ffmpeg on YouTube URLs now returns 403 (needs yt-dlp's cookies), and YouTube
+  audio for a time range is downloaded whole (fast) and trimmed locally.
+- [ ] **Phase 5: captions (NEXT)**: `video.render` already accepts `subtitles=` (an .ass path).
 - [ ] Phase 6: review UI (approve / reject / adjust) + export to `exports/<date>/`.
 
 ## Verified vs not verified

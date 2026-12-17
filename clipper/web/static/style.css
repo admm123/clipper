@@ -131,3 +131,19 @@ select { width: 100%; font: inherit; color: var(--text); background: var(--bg);
 .hl-actions a { font-size: 12px; color: var(--accent); text-align: center; }
 textarea { width: 100%; font: inherit; font-size: 12.5px; color: var(--text); background: var(--bg);
            border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; resize: vertical; }
+.hl-video { flex: none; width: 150px; display: flex; flex-direction: column; gap: 6px; position: relative; }
+.hl-video video { width: 150px; aspect-ratio: 9 / 16; background: #000; border-radius: 6px; }
+.hl-video .no-preview { width: 150px; aspect-ratio: 9 / 16; border: 1px dashed var(--line); border-radius: 6px;
+                        display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; }
+.hl-video select { font-size: 12px; padding: 4px 6px; }
+.hl-video.busy::after { content: "Rendering…"; position: absolute; inset: 0 0 34px 0; display: flex; align-items: center;
+                        justify-content: center; background: #000a; border-radius: 6px; font-size: 12px; }
+#fc-dialog { width: min(1000px, 96vw); }
+.fc-modes { display: flex; gap: 16px; align-items: center; margin: 6px 0 8px; }
+.fc-modes input { width: auto; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.sw.cam, .fc-box.cam { border: 2px solid #22c55e; }
+.sw.game, .fc-box.game { border: 2px dashed #38bdf8; }
+#fc-stage { position: relative; user-select: none; touch-action: none; cursor: crosshair; line-height: 0; }
+#fc-img { width: 100%; border-radius: 6px; }
+.fc-box { position: absolute; pointer-events: none; background: #ffffff10; }

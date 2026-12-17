@@ -75,12 +75,36 @@
     <div class="tr-head">
       <h2 id="hl-title">Highlights</h2>
       <span class="spacer"></span>
+      <button type="button" id="hl-facecam" hidden>Facecam…</button>
       <button type="button" id="hl-close">Close</button>
     </div>
     <canvas id="hl-chart" height="110"></canvas>
     <div id="hl-legend" class="muted small"></div>
     <audio id="hl-audio" controls preload="none"></audio>
     <div id="hl-list"></div>
+  </dialog>
+
+  <dialog id="fc-dialog">
+    <div class="tr-head">
+      <h2>Facecam &amp; gameplay area</h2>
+      <span class="spacer"></span>
+      <button type="button" id="fc-close">Close</button>
+    </div>
+    <p class="muted small">Drag on the frame to draw a box. Split screen puts the facecam on top and the
+      gameplay area below. Saved per streamer.</p>
+    <div class="fc-modes">
+      <label class="inline"><input type="radio" name="fc-mode" value="facecam" checked> <span class="sw cam"></span> Facecam</label>
+      <label class="inline"><input type="radio" name="fc-mode" value="gameplay"> <span class="sw game"></span> Gameplay (optional; default: centre)</label>
+      <span class="spacer"></span>
+      <button type="button" id="fc-clear-game">Reset gameplay</button>
+    </div>
+    <div id="fc-stage"><img id="fc-img" alt="frame" draggable="false"><div class="fc-box cam" id="fc-cam"></div><div class="fc-box game" id="fc-game"></div></div>
+    <p id="fc-note" class="muted small"></p>
+    <div class="row">
+      <span id="fc-msg" class="muted small"></span>
+      <span class="spacer"></span>
+      <button type="button" id="fc-save" class="primary">Save &amp; re-render split clips</button>
+    </div>
   </dialog>
 
   <dialog id="tr-dialog">

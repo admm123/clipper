@@ -10,11 +10,12 @@ dependencies = [
     "pydantic>=2.7",
     "yt-dlp[default,curl-cffi]>=2026.12.12",
     "faster-whisper>=1.2",
-    "ruamel.yaml>=0.18",   # writes config.yaml from the Settings page, keeping comments   # auto-updated on start-up (download.auto_update_ytdlp)
+    "ruamel.yaml>=0.18",   # writes config.yaml from the Settings page, keeping comments
+    "deno>=2.0",           # JavaScript runtime yt-dlp needs for YouTube (otherwise heavily throttled)
+    "opencv-python-headless>=4.9",   # YuNet face detection for face-follow and facecam guess   # auto-updated on start-up (download.auto_update_ytdlp)
 ]
 
 [project.optional-dependencies]
-# Later phases add: mediapipe, ...
 
 [build-system]
 requires = ["setuptools>=68"]

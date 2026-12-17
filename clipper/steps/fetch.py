@@ -112,10 +112,14 @@ def _run_url(ctx: StepContext, url: str, platform: str, start: float | None, end
     # 1. audio only (a few hundred MB instead of many GB of video)
     for old in ctx.paths.root.glob("audio_src.*"):
         old.unlink()
+    ctx.progress(0.01, "Downloading audio" + (" (selected range)" if start or end else ""))
     src = download.download_audio(
         url, ctx.paths.root, ctx.log,
         on_progress=lambda f, m: ctx.progress(_span(AUDIO_DL, f), m),
         cancel=ctx._cancel, start=start, end=end, cookies_from_browser=cookies,
+        # HLS sites (Twitch, Kick) cut ranges cheaply. Elsewhere (YouTube) partial downloads
+        # are throttled to playback speed, while the whole audio track downloads in seconds.
+        use_ranges=platform in ("twitch", "kick"),
     )
     # 2. normalise to 16 kHz mono WAV
     seg = ((end or duration or 0) - (start or 0)) or None

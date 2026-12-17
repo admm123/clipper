@@ -29,8 +29,21 @@ class _Logger:
         self._log("ERROR " + msg)
 
 
+def _js_runtimes() -> dict:
+    """yt-dlp needs a JavaScript runtime to solve YouTube's challenges; without one YouTube
+    throttles downloads to about playback speed. `deno` is a pip dependency, so it sits next
+    to the Python interpreter even when the venv isn't activated."""
+    import shutil
+    import sys
+
+    here = Path(sys.executable).parent / "deno"
+    path = str(here) if here.exists() else shutil.which("deno")
+    return {"deno": {"path": path}} if path else {"deno": {}}
+
+
 def _base_opts(log: Callable[[str], None], cookies_from_browser: str | None) -> dict:
     opts: dict = {
+        "js_runtimes": _js_runtimes(),
         "logger": _Logger(log),
         "noprogress": True,
         "noplaylist": True,
@@ -74,7 +87,7 @@ def fetch_info(url: str, log: Callable[[str], None], cookies_from_browser: str |
 def download_audio(url: str, out_dir: Path, log: Callable[[str], None],
                    on_progress: Callable[[float, str], None], cancel: threading.Event,
                    start: float | None = None, end: float | None = None,
-                   cookies_from_browser: str | None = None) -> Path:
+                   cookies_from_browser: str | None = None, use_ranges: bool = True) -> Path:
     """Download only the audio track (Twitch: the 'audio_only' HLS rendition).
     Returns the downloaded file; conversion to WAV happens afterwards with ffmpeg."""
     import yt_dlp
@@ -105,7 +118,7 @@ def download_audio(url: str, out_dir: Path, log: Callable[[str], None],
         "progress_hooks": [hook],
         "overwrites": True,
     }
-    if start is not None or end is not None:
+    if use_ranges and (start is not None or end is not None):
         opts["download_ranges"] = download_range_func(None, [(start or 0, end or float("inf"))])
         opts["force_keyframes_at_cuts"] = False
     try:

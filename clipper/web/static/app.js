@@ -290,6 +290,7 @@ async function openHighlights(job) {
   try { data = await api(`/api/jobs/${job.id}/highlights`); }
   catch (e) { $("#hl-list").textContent = e.message; return; }
   HL = { data, job, stopAt: null };
+  $("#hl-facecam").hidden = !data.has_video;
   const w = data.scores?.weights || {};
   $("#hl-legend").innerHTML = "Signals: " + Object.entries(w).map(([k, v]) =>
     `<span class="sig-dot" style="background:${SIG_COLOR[k] || "#888"}"></span>${SIG_LABEL[k] || k} ${Math.round(v * 100)}%`
@@ -387,6 +388,13 @@ function renderCandidates() {
       `<span class="chip" style="border-color:${SIG_COLOR[k]}88">${SIG_LABEL[k] || k} ${Math.round(v * 100)}</span>`).join("");
     el.innerHTML = `
       <div class="hl-rank">${c.rank}</div>
+      <div class="hl-video">${c.preview
+        ? `<video src="${c.preview}" controls playsinline preload="metadata"></video>`
+        : `<div class="no-preview muted small">${HL.data.has_video ? "Not rendered yet" : "Video not downloaded yet"}</div>`}
+        <select class="layout" title="Layout">
+          <option value="blur">Blurred fill</option><option value="split">Split screen</option><option value="face">Follow face</option>
+        </select>
+      </div>
       <div class="hl-main">
         <div class="hl-top"><b class="hl-t"></b><span class="spacer"></span>
           <span class="muted small">${fmtDur(c.start)} – ${fmtDur(c.end)} · ${Math.round(c.end - c.start)} s</span></div>
@@ -403,14 +411,112 @@ function renderCandidates() {
     $(".hl-text", el).textContent = c.transcript || "(no speech)";
     if (link) $(".src", el).href = link;
     $(".play", el).onclick = () => playRange(c.start - off, c.end - off);
+    const sel = $(".layout", el);
+    sel.value = c.layout || "blur";
+    sel.disabled = !HL.data.has_video;
+    sel.onchange = () => rerenderClip(c, sel.value, el);
     return el;
   }));
+}
+
+async function rerenderClip(c, layout, el) {
+  if (layout === "split" && !HL.data.preset?.facecam) {
+    alert("Draw the facecam box first (Facecam… button at the top).");
+    $(".layout", el).value = c.layout || "blur";
+    return;
+  }
+  const box = $(".hl-video", el);
+  box.classList.add("busy");
+  $(".layout", el).disabled = true;
+  try {
+    const updated = await api(`/api/clips/${c.id}/render`, { method: "POST", body: JSON.stringify({ layout }) });
+    Object.assign(c, updated);
+    const old = $("video, .no-preview", box);
+    const v = document.createElement("video");
+    v.src = updated.preview; v.controls = true; v.playsInline = true; v.preload = "metadata";
+    old.replaceWith(v);
+  } catch (e) {
+    alert(e.message);
+    $(".layout", el).value = c.layout || "blur";
+  } finally {
+    box.classList.remove("busy");
+    $(".layout", el).disabled = false;
+  }
+}
+
+// ---- facecam box editor ----------------------------------------------------
+let FC = null;   // {facecam, gameplay}
+
+function openFacecam() {
+  const top = HL.data.candidates[0];
+  if (!top) return;
+  FC = { facecam: HL.data.preset?.facecam || null, gameplay: HL.data.preset?.gameplay || null };
+  $("#fc-msg").textContent = "";
+  $("#fc-note").textContent = HL.data.preset?.auto && FC.facecam
+    ? "This box was guessed automatically. Check that it covers the whole webcam." : "";
+  const img = $("#fc-img");
+  img.onload = drawBoxes;
+  img.src = `/api/clips/${top.id}/frame?ts=${Date.now()}`;
+  $("#fc-dialog").showModal();
+}
+
+function drawBoxes() {
+  const img = $("#fc-img");
+  for (const [k, id] of [["facecam", "#fc-cam"], ["gameplay", "#fc-game"]]) {
+    const el = $(id), b = FC[k];
+    el.hidden = !b;
+    if (!b) continue;
+    Object.assign(el.style, {
+      left: `${b[0] * img.clientWidth}px`, top: `${b[1] * img.clientHeight}px`,
+      width: `${b[2] * img.clientWidth}px`, height: `${b[3] * img.clientHeight}px`,
+    });
+  }
+}
+
+function setupFacecam() {
+  const stage = $("#fc-stage"), img = $("#fc-img");
+  let start = null;
+  const pos = (ev) => {
+    const r = img.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)),
+            Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))];
+  };
+  const mode = () => document.querySelector('input[name="fc-mode"]:checked').value;
+  stage.onpointerdown = (ev) => { start = pos(ev); stage.setPointerCapture(ev.pointerId); };
+  stage.onpointermove = (ev) => {
+    if (!start) return;
+    const p = pos(ev);
+    FC[mode()] = [Math.min(start[0], p[0]), Math.min(start[1], p[1]),
+                  Math.abs(p[0] - start[0]), Math.abs(p[1] - start[1])].map(v => +v.toFixed(4));
+    drawBoxes();
+  };
+  stage.onpointerup = () => {
+    start = null;
+    const b = FC[mode()];
+    if (b && (b[2] < 0.02 || b[3] < 0.02)) { FC[mode()] = null; drawBoxes(); }
+  };
+  $("#fc-clear-game").onclick = () => { FC.gameplay = null; drawBoxes(); };
+  $("#fc-close").onclick = () => $("#fc-dialog").close();
+  window.addEventListener("resize", () => FC && drawBoxes());
+  $("#fc-save").onclick = async () => {
+    if (!FC.facecam) { $("#fc-msg").textContent = "Draw the facecam box first."; return; }
+    try {
+      HL.data.preset = await api(`/api/jobs/${HL.job.id}/preset`, { method: "PUT", body: JSON.stringify(FC) });
+    } catch (e) { $("#fc-msg").textContent = e.message; return; }
+    $("#fc-dialog").close();
+    // re-render every clip that uses split screen
+    const rows = [...document.querySelectorAll(".hl-row")];
+    for (const [i, c] of HL.data.candidates.entries()) {
+      if (c.layout === "split" && rows[i]) await rerenderClip(c, "split", rows[i]);
+    }
+  };
 }
 
 function setupHighlights() {
   const dlg = $("#hl-dialog");
   const a = $("#hl-audio");
   $("#hl-close").onclick = () => dlg.close();
+  $("#hl-facecam").onclick = openFacecam;
   dlg.addEventListener("close", () => { a.pause(); a.removeAttribute("src"); a.load(); HL = null; });
   a.ontimeupdate = () => {
     if (!HL) return;
@@ -603,4 +709,5 @@ loadSystem().then(refresh);
 setupTranscript();
 setupSettings();
 setupHighlights();
+setupFacecam();
 setupDialog();

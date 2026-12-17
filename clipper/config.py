@@ -36,6 +36,7 @@ class DownloadCfg(BaseModel):
     max_height: int = 1080
     cookies_from_browser: str | None = None
     auto_update_ytdlp: bool = True
+    segment_padding: float = 5      # extra seconds of video around each clip, for trimming later
 
 
 class ModelByDevice(BaseModel):
@@ -94,6 +95,8 @@ class ClipsCfg(BaseModel):
 class RenderCfg(BaseModel):
     encoder: Literal["auto", "nvenc", "x264"] = "auto"
     loudness_lufs: float = -14
+    default_layout: Literal["auto", "blur", "split", "face"] = "auto"   # auto: split if a facecam is known
+    detect_facecam: bool = True     # guess the facecam box from face positions (adjustable in the UI)
 
 
 class Config(BaseModel):
