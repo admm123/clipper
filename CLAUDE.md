@@ -30,7 +30,7 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   word timestamps and VAD; chunked at quiet points and saved per chunk (resumes after crash or
   cancel); language locked after the first chunk; own model downloader (progress, SHA-256,
   resume, `model_source: huggingface | modelscope`); greedy decoding for the fast pass;
-  searchable Transcript dialog with audio playback.
+  searchable Transcript tab with audio playback.
 - [x] **Settings page** (`clipper/settings.py`): every config.yaml option editable in the UI, written
   back with ruamel.yaml (comments kept), validated with the pydantic models, applied live except
   restart-only keys (paths, device, encoder, port); `/api/restart` re-execs the process. New
@@ -39,7 +39,7 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   viewer-clips / loudness / LLM curves on a 5 s grid, weights normalised over the signals that
   exist, peaks ≥ min_gap apart, LLM refine (start/end + hook title, validated), snapped to
   sentence boundaries; `candidates.json`, `scores.json`, `llm_cache.json`; candidates also go to
-  the `clips` DB table. Highlights dialog with timeline chart, play buttons, "Open VOD" links.
+  the `clips` DB table. Timeline tab with score chart (hover tooltip), listen buttons, "Open VOD" links.
   Tested with a real Ollama (qwen2.5:3b, CPU) on an 8-min YouTube range: 4 window ratings + 7
   refined candidates in 3 min (~20 s of work per minute of stream; `rate_windows: false` halves it).
   **Not tuned on a real Twitch VOD with chat**. Tuning on real
@@ -78,6 +78,17 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   The user decided against API upload: YouTube (videos.insert) and TikTok (Content Posting API) keep
   uploads from unaudited apps private; Instagram needs a Meta business app. TikTok page untested
   (TikTok blocked on the work network); Explorer reveal not clicked in tests.
+- [x] **UI redesign "Creator"** (user picked it from 3 mockup directions:
+  Dark studio, Light editorial, Creator): dark violet theme, lime = go, violet accent,
+  Space Grotesk + Inter bundled in `clipper/fonts/`. Hash-routed pages in one `app.js`: `#/` Home
+  (paste/drop box, running jobs, waiting card, top moments, stream cards), `#/job/<id>[/tab]` (pipeline,
+  tabs clips/timeline/transcript/log), `#/review[/<job>|/all][/<clip>]` (swipe-style deck),
+  `#/clip/<id>` (editor with waveform trim), `#/exports`, `#/settings`. Facecam, crop, upload and confirm
+  stay `<dialog>`s; errors are toasts. Backend additions: `GET /api/clips?status=&exported=`, job
+  `clips` counts in `/api/jobs`, `/api/jobs/{id}/thumb` (platform thumbnail or a frame), `/api/jobs/{id}/log`,
+  `/api/clips/{id}/waveform`, `PUT /api/upload?name=` (dropped files → `<data_dir>/uploads/`),
+  `llm` status in `/api/system`. Chart signal colours are validated for CVD on the dark surface.
+  Tested headless at 1440×950 and 1280×720 (all pages, keys, render, crop, upload, file drop).
 - Ideas not built yet: zoom/punch-in keyframes, background music, a progress bar per clip in the
   list during export.
 
@@ -90,8 +101,7 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   with range 0:00–0:20:00, and check that the fetch step reports chat messages and viewer clips.
   If GQL fails, `clipper/twitch.py` holds the persisted-query hash, the raw-query fallback and
   the client id.
-- The Transcript dialog has not been clicked through in a real browser yet (Highlights, editor and
-  crop dialogs have, headless).
+- All pages have been clicked through headless; not yet by the user in a real browser.
 
 ## Environment notes
 - WSL2 Ubuntu, Python 3.12, `.venv` in the project folder, ffmpeg 6.1 from apt.

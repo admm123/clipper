@@ -5,278 +5,403 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Clipper</title>
   <link rel="stylesheet" href="/static/style.css">
-  <style>
-    @font-face { font-family: "Anton"; src: url("/api/fonts/Anton-Regular.ttf"); }
-    @font-face { font-family: "Poppins ExtraBold"; src: url("/api/fonts/Poppins-ExtraBold.ttf"); }
-    @font-face { font-family: "Bebas Neue"; src: url("/api/fonts/BebasNeue-Regular.ttf"); }
-  </style>
 </head>
 <body>
-  <header>
-    <h1>Clipper</h1>
-    <span id="device" class="badge" title="">…</span>
-    <span class="spacer"></span>
-    <button id="open-settings">Settings</button>
-    <button id="new-job" class="primary">New job</button>
-  </header>
+  <nav class="rail" aria-label="Main">
+    <a href="#/" class="logo" aria-label="Clipper home">C</a>
+    <a href="#/" class="nav" data-nav="home" title="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span>Home</span></a>
+    <a href="#/review" class="nav" data-nav="review" title="Review clips">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M10 9l4 3-4 3z"/></svg>
+      <span>Review</span><b id="nav-waiting" class="nav-badge" hidden></b></a>
+    <a href="#/exports" class="nav" data-nav="exports" title="Exported clips">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3"/></svg>
+      <span>Exports</span></a>
+    <span class="rail-gap"></span>
+    <span id="rail-device" class="rail-chip" title="">CPU</span>
+    <a href="#/settings" class="nav" data-nav="settings" title="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+      <span>Settings</span></a>
+  </nav>
 
-  <div id="warnings"></div>
-  <p id="data-dir" class="muted small"></p>
+  <main id="app">
+    <!-- ================= HOME ================= -->
+    <section class="view" data-view="home" hidden>
+      <div class="home">
+        <div class="hero-row">
+          <h1 class="hero">Turn streams<br>into <span class="lime">clips.</span></h1>
+          <div class="hero-chips">
+            <span id="chip-device" class="chip-o">…</span>
+            <span id="chip-ai" class="chip-o">…</span>
+          </div>
+        </div>
+        <div id="warnings"></div>
 
-  <main>
-    <section id="jobs"></section>
-    <p id="empty" class="muted" hidden>
-      No jobs yet. Click <b>New job</b> and paste a Twitch VOD link, or the path to a local recording.
-    </p>
+        <div class="home-grid">
+          <form id="new-job-form" class="dropzone" autocomplete="off">
+            <div class="dz-title">Drop a VOD or paste a link</div>
+            <div class="dz-row">
+              <input id="source" class="big-input" placeholder="twitch.tv/videos/…  ·  youtube.com/…  ·  kick.com/…  ·  /mnt/c/Videos/stream.mkv"
+                     aria-label="Stream link or file path">
+              <button type="submit" class="btn-accent big" id="find-btn">Find clips →</button>
+            </div>
+            <div class="dz-foot">
+              <span class="tag-s">Twitch · chat + viewer clips</span>
+              <span class="tag-s">YouTube</span>
+              <span class="tag-s">Kick</span>
+              <span class="tag-s">MP4 / MKV file</span>
+              <span class="spacer"></span>
+              <button type="button" class="link-btn" id="range-toggle">Only part of the stream</button>
+              <label class="link-btn file-pick">Choose a file…<input type="file" id="file-input" accept="video/*,.mkv,.flv,.ts" hidden></label>
+            </div>
+            <div id="range-box" class="dz-range" hidden>
+              <label>From <input id="range-start" placeholder="1:20:00"></label>
+              <label>To <input id="range-end" placeholder="2:10:00"></label>
+              <span class="muted small">Faster for long streams: only this part is downloaded and analysed.</span>
+            </div>
+            <div id="upload-progress" class="up-progress" hidden><div class="bar"><i></i></div><span></span></div>
+            <p id="form-error" class="error" hidden></p>
+            <div class="dz-overlay">Drop the video to start</div>
+          </form>
+
+          <a id="waiting-card" class="waiting-card lift" href="#/review">
+            <div class="wc-title"><span id="waiting-n">0 clips</span><br>waiting for you</div>
+            <div class="wc-stack" id="waiting-stack"></div>
+            <span class="wc-btn">Start review ✓ ✕</span>
+          </a>
+        </div>
+
+        <div id="running-jobs" class="running"></div>
+
+        <div id="top-block">
+          <div class="sec-head"><h2>Top moments</h2><a href="#/review">Review all →</a></div>
+          <div id="top-grid" class="top-grid"></div>
+        </div>
+
+        <div>
+          <div class="sec-head"><h2>Streams</h2><span id="data-dir" class="muted small link-ish"></span></div>
+          <div id="jobs" class="job-grid"></div>
+          <p id="empty" class="empty" hidden>No streams yet. Paste a Twitch VOD link above, or drop a recording.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= JOB ================= -->
+    <section class="view" data-view="job" hidden>
+      <div class="page">
+        <a href="#/" class="back">← Home</a>
+        <div class="job-hero">
+          <img id="jb-thumb" class="jb-thumb" alt="">
+          <div class="jb-info">
+            <div class="jb-plat"><span id="jb-platform" class="plat"></span><span id="jb-status" class="pill"></span></div>
+            <h1 id="jb-title"></h1>
+            <div id="jb-meta" class="muted"></div>
+          </div>
+          <div class="jb-actions">
+            <a id="jb-review" class="btn-lime" hidden>Review clips</a>
+            <button id="jb-export" class="btn-accent" hidden>Export approved</button>
+            <button id="jb-facecam" class="btn-ghost" hidden>Facecam…</button>
+            <a id="jb-vod" class="btn-ghost" target="_blank" rel="noopener" hidden>Open VOD ↗</a>
+            <button id="jb-resume" class="btn-ghost" hidden>Resume</button>
+            <button id="jb-cancel" class="btn-ghost" hidden>Cancel</button>
+            <button id="jb-delete" class="btn-ghost danger" title="Delete this job and its files">Delete</button>
+          </div>
+        </div>
+        <ol id="jb-steps" class="pipeline"></ol>
+        <div id="jb-alert"></div>
+        <div id="jb-export-bar" class="export-bar" hidden>
+          <div class="eb-text"><b id="jb-export-msg"></b><span id="jb-export-time" class="muted small"></span></div>
+          <div class="bar"><i></i></div>
+          <button id="jb-export-cancel" class="btn-ghost small">Stop</button>
+        </div>
+        <p id="jb-export-done" class="note" hidden></p>
+
+        <div class="tabs" role="tablist">
+          <button class="tab" data-tab="clips">Clips <b id="jb-nclips"></b></button>
+          <button class="tab" data-tab="timeline">Timeline</button>
+          <button class="tab" data-tab="transcript">Transcript</button>
+          <button class="tab" data-tab="log">Log</button>
+        </div>
+
+        <div class="tab-pane" data-pane="clips">
+          <div class="clips-bar">
+            <div class="seg" id="clip-filter">
+              <button data-f="all" class="on">All</button><button data-f="candidate">New</button>
+              <button data-f="approved">Approved</button><button data-f="rejected">Rejected</button>
+            </div>
+            <span class="spacer"></span>
+            <span class="muted small">Keys: ← → ↑ ↓ select · A approve · R reject · E edit · U upload · Space play</span>
+          </div>
+          <div id="clip-grid" class="clip-grid"></div>
+        </div>
+
+        <div class="tab-pane" data-pane="timeline" hidden>
+          <div class="card">
+            <div class="chart-wrap">
+              <canvas id="hl-chart" height="200" aria-label="How interesting each moment is, over the stream"></canvas>
+              <div id="chart-tip" class="chart-tip" hidden></div>
+            </div>
+            <div id="hl-legend" class="legend"></div>
+            <audio id="hl-audio" controls preload="none"></audio>
+          </div>
+          <div id="tl-list" class="tl-list"></div>
+        </div>
+
+        <div class="tab-pane" data-pane="transcript" hidden>
+          <div class="card">
+            <div class="tr-search">
+              <input id="tr-q" type="search" placeholder="Search what was said…">
+              <span id="tr-count" class="muted small"></span>
+            </div>
+            <audio id="tr-audio" controls preload="none"></audio>
+            <p id="tr-info" class="muted small">Click a line to play from there.</p>
+          </div>
+          <div id="tr-list" class="tr-list"></div>
+        </div>
+
+        <div class="tab-pane" data-pane="log" hidden>
+          <div class="row"><span class="muted small">The newest 400 lines of this job's log.</span><span class="spacer"></span>
+            <button id="log-refresh" class="btn-ghost small">Refresh</button></div>
+          <pre id="jb-log" class="log"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= REVIEW ================= -->
+    <section class="view" data-view="review" hidden>
+      <div class="review">
+        <header class="rv-head">
+          <a href="#/" class="back" id="rv-back">← Back</a>
+          <h1 id="rv-title">Review</h1>
+          <div class="rv-right">
+            <div id="rv-dots" class="dots"></div>
+            <b id="rv-pos"></b>
+            <button id="rv-export" class="btn-lime">Export approved</button>
+          </div>
+        </header>
+        <div class="rv-body">
+          <section class="rv-stage">
+            <button class="round no" id="rv-no" aria-label="Reject (←)" title="Reject (←)">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <div class="deck" id="rv-deck">
+              <div class="deck-back" id="rv-backcard"></div>
+              <div class="deck-front" id="rv-front">
+                <video id="rv-video" playsinline loop></video>
+                <div class="deck-empty" id="rv-noprev" hidden></div>
+                <div class="deck-top"><span class="rank" id="rv-rank"></span><span class="why" id="rv-why"></span>
+                  <span class="spacer"></span><span class="pill" id="rv-status"></span></div>
+                <button class="deck-sound" id="rv-sound" title="Sound on/off (M)"></button>
+              </div>
+            </div>
+            <button class="round yes" id="rv-yes" aria-label="Approve (→)" title="Approve (→)">
+              <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
+          </section>
+          <aside class="rv-panel">
+            <input id="rv-name" class="title-input" maxlength="200" aria-label="Clip title">
+            <div class="muted small" id="rv-sub"></div>
+            <div class="grp"><div class="lbl">LAYOUT</div><div class="pills" id="rv-layouts"></div></div>
+            <div class="grp"><div class="lbl">CAPTIONS</div><div class="cap-tiles" id="rv-caps"></div></div>
+            <div class="grp"><div class="lbl">TEXT ON SCREEN</div>
+              <div id="rv-hooks"></div>
+              <button class="dashed-btn" id="rv-hook">+ Add a hook line</button></div>
+            <p id="rv-msg" class="muted small"></p>
+            <div class="rv-panel-foot">
+              <button class="btn-ghost" id="rv-edit">Full editor (E)</button>
+              <button class="btn-ghost" id="rv-upload" hidden>Upload (U)</button>
+              <a class="btn-ghost" id="rv-vod" target="_blank" rel="noopener" hidden>VOD ↗</a>
+            </div>
+            <div class="keys">Keys: ← reject · → approve · ↑ ↓ back / skip · E editor · Space play · M sound</div>
+          </aside>
+        </div>
+        <footer class="rv-words" id="rv-words"></footer>
+        <div class="rv-done" id="rv-done" hidden>
+          <div class="done-big">All reviewed.</div>
+          <p class="muted" id="rv-done-text"></p>
+          <div class="row center"><button class="btn-lime big" id="rv-done-export">Export approved</button>
+            <a class="btn-ghost big" id="rv-done-back" href="#/">Back</a></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= EDITOR ================= -->
+    <section class="view" data-view="editor" hidden>
+      <div class="editor">
+        <header class="rv-head">
+          <a class="back" id="ed-back" href="#/">← Back</a>
+          <h1 id="ed-h">Edit clip</h1>
+          <span id="ed-status" class="pill"></span>
+          <div class="rv-right">
+            <button id="ed-prev" class="btn-ghost icon" title="Previous clip ([)">◀</button>
+            <button id="ed-next" class="btn-ghost icon" title="Next clip (])">▶</button>
+            <button id="ed-reject" class="btn-no">✕ Reject</button>
+            <button id="ed-approve" class="btn-yes">✓ Approve</button>
+            <button id="ed-render" class="btn-accent">Save &amp; render</button>
+          </div>
+        </header>
+        <div class="ed-body">
+          <section class="ed-stage-col">
+            <div id="ed-stage">
+              <video id="ed-video" playsinline controls></video>
+              <div id="ed-overlay"></div>
+              <div id="ed-busy" class="busy-veil" hidden><span class="spinner"></span><span id="ed-busy-text">Rendering…</span></div>
+            </div>
+            <p id="ed-msg" class="muted small center"></p>
+          </section>
+          <aside class="ed-panel">
+            <input id="ed-title" class="title-input" maxlength="200" aria-label="Clip title">
+            <div class="tabs small" role="tablist">
+              <button class="tab on" data-etab="look">Look</button>
+              <button class="tab" data-etab="words">Words</button>
+              <button class="tab" data-etab="text">Text</button>
+              <button class="tab" data-etab="share">Share</button>
+            </div>
+            <div class="etab" data-epane="look">
+              <div class="grp"><div class="lbl">LAYOUT</div><div class="pills" id="ed-layouts"></div>
+                <div class="row tight"><button id="ed-crop-btn" class="btn-ghost small">Crop…</button>
+                  <button id="ed-crop-clear" class="btn-ghost small">Reset crop</button>
+                  <button id="ed-facecam" class="btn-ghost small">Facecam…</button></div>
+                <p id="ed-crop-info" class="muted small"></p></div>
+              <div class="grp"><div class="lbl">CAPTIONS</div><div class="cap-tiles" id="ed-caps"></div>
+                <label class="slider">Height <input type="range" id="ed-cap-pos" min="0.08" max="0.92" step="0.01"></label>
+                <p class="muted small">Or drag the dashed caption line on the video.</p></div>
+            </div>
+            <div class="etab" data-epane="words" hidden>
+              <div class="row tight"><span id="ed-words-src" class="muted small"></span><span class="spacer"></span>
+                <button id="ed-accurate" class="btn-ghost small">Make accurate captions</button></div>
+              <div id="ed-words" class="words"></div>
+              <p class="muted small">Click a word to fix it; clear it to remove it. The timing is kept.</p>
+            </div>
+            <div class="etab" data-epane="text" hidden>
+              <div id="ed-texts"></div>
+              <div class="row tight">
+                <button id="ed-add-text" class="dashed-btn">+ Add text</button>
+                <button id="ed-add-title" class="dashed-btn">+ Title as text</button>
+              </div>
+              <p class="muted small">Drag the texts on the video to place them.</p>
+            </div>
+            <div class="etab" data-epane="share" hidden>
+              <p id="ed-share-info" class="muted small"></p>
+              <div class="row tight">
+                <button id="ed-upload" class="btn-accent" hidden>Upload…</button>
+                <a id="ed-vod" class="btn-ghost" target="_blank" rel="noopener" hidden>Open this moment in the VOD ↗</a>
+              </div>
+            </div>
+          </aside>
+        </div>
+        <footer class="trimmer">
+          <div class="trim-head">
+            <b>Trim</b><span id="ed-len" class="muted small"></span><span class="spacer"></span>
+            <span class="trim-fine">Start
+              <button data-trim="start:-1">−1</button><button data-trim="start:-0.1">−.1</button>
+              <b id="ed-start"></b>
+              <button data-trim="start:0.1">+.1</button><button data-trim="start:1">+1</button></span>
+            <span class="trim-fine">End
+              <button data-trim="end:-1">−1</button><button data-trim="end:-0.1">−.1</button>
+              <b id="ed-end"></b>
+              <button data-trim="end:0.1">+.1</button><button data-trim="end:1">+1</button></span>
+          </div>
+          <div id="trim-track" class="trim-track">
+            <canvas id="trim-wave"></canvas>
+            <div id="trim-sel" class="trim-sel"><span class="h l"></span><span class="h r"></span></div>
+            <div id="trim-head" class="trim-playhead"></div>
+          </div>
+          <p id="ed-limits" class="muted small"></p>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ================= EXPORTS ================= -->
+    <section class="view" data-view="exports" hidden>
+      <div class="page">
+        <div class="sec-head big"><h1>Exports</h1><span class="muted" id="ex-count"></span></div>
+        <p class="muted">Finished 1080×1920 videos. Upload copies the title and opens the platform; drag the video in.</p>
+        <div id="ex-grid" class="clip-grid"></div>
+        <p id="ex-empty" class="empty" hidden>Nothing exported yet. Approve clips in Review, then press <b>Export approved</b>.</p>
+      </div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section class="view" data-view="settings" hidden>
+      <form id="settings-form" class="page settings" novalidate>
+        <div class="sec-head big"><h1>Settings</h1><span class="spacer"></span>
+          <label class="inline"><input type="checkbox" id="st-advanced"> Show advanced</label></div>
+        <p class="muted small" id="st-file"></p>
+        <div id="st-restart" class="banner warn" hidden>
+          <span id="st-restart-text"></span>
+          <button type="button" id="st-restart-btn" class="btn-accent small">Restart now</button>
+        </div>
+        <div id="st-body"></div>
+        <div class="save-bar">
+          <span id="st-error" class="error" hidden></span>
+          <span id="st-saved" class="muted small"></span>
+          <span class="spacer"></span>
+          <button type="button" id="st-reset" class="btn-ghost">Undo changes</button>
+          <button type="submit" class="btn-accent" id="st-save">Save</button>
+        </div>
+      </form>
+    </section>
   </main>
 
-  <dialog id="new-job-dialog">
-    <form id="new-job-form" method="dialog">
-      <h2>New job</h2>
-      <label for="source">Twitch / YouTube / Kick link, or a local video file path</label>
-      <input id="source" name="source" autocomplete="off" required
-             placeholder="https://www.twitch.tv/videos/123456789   or   /mnt/c/Videos/stream.mkv">
-      <details id="range-box">
-        <summary>Only part of the VOD (optional)</summary>
-        <div class="range">
-          <label>From <input id="range-start" placeholder="1:20:00" autocomplete="off"></label>
-          <label>To <input id="range-end" placeholder="2:10:00" autocomplete="off"></label>
-        </div>
-        <p class="muted small">Faster for long streams: only this part is downloaded and analysed.</p>
-      </details>
-      <p id="form-error" class="error" hidden></p>
-      <div class="row">
-        <span class="spacer"></span>
-        <button type="button" id="cancel-new">Cancel</button>
-        <button type="submit" class="primary">Start</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="settings-dialog">
-    <form id="settings-form" novalidate>
-      <div class="st-head">
-        <h2>Settings</h2>
-        <span class="spacer"></span>
-        <label class="inline"><input type="checkbox" id="st-advanced"> Show advanced</label>
-      </div>
-      <p class="muted small" id="st-file"></p>
-      <div id="st-restart" class="warning" hidden>
-        <span id="st-restart-text"></span>
-        <button type="button" id="st-restart-btn" class="primary">Restart now</button>
-      </div>
-      <div id="st-body"></div>
-      <p id="st-error" class="error" hidden></p>
-      <div class="row st-foot">
-        <span id="st-saved" class="muted small"></span>
-        <span class="spacer"></span>
-        <button type="button" id="st-close">Close</button>
-        <button type="submit" class="primary" id="st-save">Save</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="hl-dialog">
-    <div class="tr-head">
-      <h2 id="hl-title">Highlights</h2>
-      <span class="spacer"></span>
-      <span id="hl-export-status" class="muted small"></span>
-      <button type="button" id="hl-export" class="primary" hidden>Export approved</button>
-      <button type="button" id="hl-facecam" hidden>Facecam…</button>
-      <button type="button" id="hl-close">Close</button>
-    </div>
-    <canvas id="hl-chart" height="110"></canvas>
-    <div id="hl-export-bar" class="export-bar" hidden>
-      <progress max="1" value="0"></progress>
-      <button type="button" id="hl-export-cancel">Cancel export</button>
-    </div>
-    <div id="hl-legend" class="muted small"></div>
-    <div class="muted small">Keys: ↑ ↓ select · A approve · R reject · E edit · U upload · Space play</div>
-    <audio id="hl-audio" controls preload="none"></audio>
-    <div id="hl-list"></div>
-  </dialog>
-
-  <dialog id="fc-dialog">
-    <div class="tr-head">
-      <h2>Facecam &amp; gameplay area</h2>
-      <span class="spacer"></span>
-      <button type="button" id="fc-close">Close</button>
-    </div>
+  <!-- ================= DIALOGS ================= -->
+  <dialog id="fc-dialog" class="dlg wide">
+    <div class="dlg-head"><h2>Facecam &amp; gameplay area</h2><span class="spacer"></span>
+      <button type="button" class="x" data-close>✕</button></div>
     <p class="muted small">Drag on the frame to draw a box. Split screen puts the facecam on top and the
       gameplay area below. Saved per streamer.</p>
-    <div class="fc-modes">
-      <label class="inline"><input type="radio" name="fc-mode" value="facecam" checked> <span class="sw cam"></span> Facecam</label>
-      <label class="inline"><input type="radio" name="fc-mode" value="gameplay"> <span class="sw game"></span> Gameplay (optional; default: centre)</label>
+    <div class="row tight">
+      <div class="seg" id="fc-modes">
+        <button type="button" data-mode="facecam" class="on"><span class="sw cam"></span> Facecam</button>
+        <button type="button" data-mode="gameplay"><span class="sw game"></span> Gameplay (optional)</button>
+      </div>
       <span class="spacer"></span>
-      <button type="button" id="fc-clear-game">Reset gameplay</button>
+      <button type="button" id="fc-clear-game" class="btn-ghost small">Reset gameplay</button>
     </div>
-    <div id="fc-stage"><img id="fc-img" alt="frame" draggable="false"><div class="fc-box cam" id="fc-cam"></div><div class="fc-box game" id="fc-game"></div></div>
+    <div id="fc-stage"><img id="fc-img" alt="Video frame" draggable="false"><div class="fc-box cam" id="fc-cam"></div><div class="fc-box game" id="fc-game"></div></div>
     <p id="fc-note" class="muted small"></p>
     <div class="row">
-      <span id="fc-msg" class="muted small"></span>
-      <span class="spacer"></span>
-      <button type="button" id="fc-save" class="primary">Save &amp; re-render split clips</button>
+      <span id="fc-msg" class="muted small"></span><span class="spacer"></span>
+      <button type="button" id="fc-save" class="btn-accent">Save &amp; re-render split clips</button>
     </div>
   </dialog>
 
-  <dialog id="ed-dialog">
-    <div class="tr-head">
-      <h2 id="ed-h">Edit clip</h2>
-      <span id="ed-status" class="pill"></span>
-      <span class="spacer"></span>
-      <button type="button" id="ed-prev" title="Previous clip (←)">◀</button>
-      <button type="button" id="ed-next" title="Next clip (→)">▶</button>
-      <button type="button" id="ed-close">Close</button>
-    </div>
-    <div class="ed-body">
-      <div class="ed-left">
-        <div id="ed-stage">
-          <video id="ed-video" playsinline controls></video>
-          <div id="ed-overlay"></div>
-        </div>
-        <p class="muted small">Drag texts and the dashed caption line to move them. The preview updates after re-rendering.</p>
-        <div class="row tight">
-          <button type="button" id="ed-render" class="primary">Save &amp; re-render</button>
-          <span id="ed-msg" class="muted small"></span>
-        </div>
-        <div class="row tight">
-          <button type="button" id="ed-approve" class="ok">✓ Approve (A)</button>
-          <button type="button" id="ed-reject" class="bad">✕ Reject (R)</button>
-        </div>
-      </div>
-      <div class="ed-right">
-        <section>
-          <h3>Title</h3>
-          <input id="ed-title" maxlength="200">
-        </section>
-        <section>
-          <h3>Trim <span id="ed-len" class="muted small"></span></h3>
-          <div class="trim"><span>Start</span>
-            <button type="button" data-trim="start:-1">−1 s</button><button type="button" data-trim="start:-0.1">−0.1</button>
-            <b id="ed-start"></b>
-            <button type="button" data-trim="start:0.1">+0.1</button><button type="button" data-trim="start:1">+1 s</button></div>
-          <div class="trim"><span>End</span>
-            <button type="button" data-trim="end:-1">−1 s</button><button type="button" data-trim="end:-0.1">−0.1</button>
-            <b id="ed-end"></b>
-            <button type="button" data-trim="end:0.1">+0.1</button><button type="button" data-trim="end:1">+1 s</button></div>
-          <p id="ed-limits" class="muted small"></p>
-        </section>
-        <section>
-          <h3>Layout &amp; crop</h3>
-          <div class="row tight">
-            <select id="ed-layout">
-              <option value="blur">Blurred fill</option><option value="crop">Crop (fill the screen)</option>
-              <option value="split">Split screen</option><option value="face">Follow face</option>
-            </select>
-            <button type="button" id="ed-crop-btn">Crop…</button>
-            <button type="button" id="ed-crop-clear">Reset crop</button>
-          </div>
-          <p id="ed-crop-info" class="muted small"></p>
-        </section>
-        <section>
-          <h3>Captions</h3>
-          <div class="row tight">
-            <select id="ed-cap-style"></select>
-            <label class="inline small">Height <input type="range" id="ed-cap-pos" min="0.08" max="0.92" step="0.01"></label>
-          </div>
-          <div class="row tight">
-            <span id="ed-words-src" class="muted small"></span>
-            <span class="spacer"></span>
-            <button type="button" id="ed-accurate">Make accurate captions</button>
-          </div>
-          <div id="ed-words" class="words"></div>
-          <p class="muted small">Click a word to fix it; clear it to remove it. Timing is kept.</p>
-        </section>
-        <section>
-          <h3>Text on screen</h3>
-          <div id="ed-texts"></div>
-          <div class="row tight">
-            <button type="button" id="ed-add-text">+ Add text</button>
-            <button type="button" id="ed-add-title">+ Add the title as text</button>
-          </div>
-        </section>
-      </div>
-    </div>
+  <dialog id="crop-dialog" class="dlg wide">
+    <div class="dlg-head"><h2>Crop</h2><span class="spacer"></span><button type="button" class="x" data-close>✕</button></div>
+    <p id="crop-help" class="muted small"></p>
+    <div id="crop-stage"><img id="crop-img" alt="Video frame" draggable="false"><div class="fc-box crop" id="crop-box"></div></div>
+    <div class="row"><span class="spacer"></span><button type="button" id="crop-ok" class="btn-accent">Use this crop</button></div>
   </dialog>
 
-  <dialog id="up-dialog">
-    <div class="tr-head">
-      <h2>Upload</h2>
-      <span class="spacer"></span>
-      <button type="button" id="up-close">Close</button>
-    </div>
-    <p class="muted small">
-      1. Show the video in its folder &nbsp;2. Copy the text and open the platform &nbsp;3. Drag the video
-      into the upload page and paste. Uploading stays manual because YouTube and TikTok keep videos posted
-      by unapproved apps private.
-    </p>
-    <div class="row tight">
-      <b id="up-file" class="up-file"></b>
-      <span class="spacer"></span>
-      <button type="button" id="up-reveal">Show in folder</button>
-      <a id="up-download" class="button" download>Download</a>
+  <dialog id="up-dialog" class="dlg">
+    <div class="dlg-head"><h2>Upload</h2><span class="spacer"></span><button type="button" class="x" data-close>✕</button></div>
+    <ol class="steps-hint">
+      <li>Show the video in its folder</li><li>Copy the text &amp; open the platform</li><li>Drag the video in and paste</li>
+    </ol>
+    <div class="up-filebar">
+      <b id="up-file" class="up-file"></b><span class="spacer"></span>
+      <button type="button" id="up-reveal" class="btn-ghost small">Show in folder</button>
+      <a id="up-download" class="btn-ghost small" download>Download</a>
     </div>
     <details class="up-edit">
       <summary>Edit title, description and hashtags</summary>
       <label>Title <input id="up-title" maxlength="200"></label>
       <label>Description <textarea id="up-desc" rows="3"></textarea></label>
       <label>Hashtags <input id="up-tags" placeholder="#clips #twitch"></label>
-      <div class="row tight"><button type="button" id="up-save">Save text</button></div>
+      <div class="row tight"><button type="button" id="up-save" class="btn-ghost small">Save text</button></div>
     </details>
     <p id="up-msg" class="muted small"></p>
-    <div id="up-platforms"></div>
+    <div id="up-platforms" class="up-platforms"></div>
+    <p class="muted small">Uploading stays manual: YouTube and TikTok keep videos posted by unapproved apps private.</p>
   </dialog>
 
-  <dialog id="crop-dialog">
-    <div class="tr-head">
-      <h2>Crop</h2>
-      <span class="spacer"></span>
-      <button type="button" id="crop-close">Close</button>
-    </div>
-    <p id="crop-help" class="muted small"></p>
-    <div id="crop-stage"><img id="crop-img" alt="frame" draggable="false"><div class="fc-box crop" id="crop-box"></div></div>
-    <div class="row">
-      <span class="spacer"></span>
-      <button type="button" id="crop-ok" class="primary">Use this crop</button>
-    </div>
+  <dialog id="confirm-dialog" class="dlg narrow">
+    <p id="cf-text"></p>
+    <div class="row"><span class="spacer"></span>
+      <button type="button" id="cf-no" class="btn-ghost">Cancel</button>
+      <button type="button" id="cf-yes" class="btn-accent">OK</button></div>
   </dialog>
 
-  <dialog id="tr-dialog">
-    <div class="tr-head">
-      <h2 id="tr-title">Transcript</h2>
-      <span class="spacer"></span>
-      <button type="button" id="tr-close">Close</button>
-    </div>
-    <audio id="tr-audio" controls preload="none"></audio>
-    <div class="tr-search">
-      <input id="tr-q" type="search" placeholder="Search the transcript…" autocomplete="off">
-      <span id="tr-count" class="muted small"></span>
-    </div>
-    <p class="muted small">Click a line to play from there.</p>
-    <div id="tr-list"></div>
-  </dialog>
-
-  <template id="job-tpl">
-    <article class="job">
-      <div class="job-head">
-        <span class="platform"></span>
-        <span class="title"></span>
-        <span class="status"></span>
-        <span class="spacer"></span>
-        <button class="act highlights primary" hidden>Highlights</button>
-        <button class="act transcript" hidden>Transcript</button>
-        <button class="act resume" hidden>Resume</button>
-        <button class="act cancel" hidden>Cancel</button>
-        <button class="act delete" title="Delete job and its files">Delete</button>
-      </div>
-      <div class="source muted"></div>
-      <div class="meta muted"></div>
-      <ul class="warns"></ul>
-      <ol class="steps"></ol>
-      <p class="error" hidden></p>
-    </article>
-  </template>
-
+  <div id="toasts" aria-live="polite"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

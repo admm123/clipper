@@ -101,6 +101,7 @@ def _run_url(ctx: StepContext, url: str, platform: str, start: float | None, end
         "date": datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None,
         "timestamp": ts,
         "webpage_url": info.get("webpage_url") or url,
+        "thumbnail": info.get("thumbnail"),
         "was_live": info.get("was_live"),
         "audio_offset": start or 0,
         "range": [start, end],

@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi import Request
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -87,9 +88,24 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
     def index() -> FileResponse:
         return FileResponse(STATIC / "index.html")
 
+    llm_state: dict = {"at": 0.0, "value": None}
+
+    def llm_status() -> dict:
+        """Is the AI usable? Cached for 30 s (asking Ollama takes up to 3 s when it is down)."""
+        if time.time() - llm_state["at"] > 30:
+            model = cfg.llm.model.for_device(system.device)
+            installed = settings_mod.ollama_models(cfg.llm.ollama_host) if cfg.llm.enabled else None
+            llm_state["value"] = {
+                "enabled": cfg.llm.enabled, "model": model, "reachable": installed is not None,
+                "ready": bool(installed) and any(m == model or m.split(":")[0] == model for m in installed),
+            }
+            llm_state["at"] = time.time()
+        return llm_state["value"]
+
     @app.get("/api/system")
     def get_system() -> dict:
         return {
+            "llm": llm_status(),
             "version": __version__,
             "system": system.to_dict(),
             "yt_dlp": updater.to_dict() if updater else None,
@@ -137,7 +153,11 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
 
     @app.get("/api/jobs")
     def list_jobs() -> list[dict]:
-        return db.list_jobs()
+        counts = db.clip_counts()
+        jobs = db.list_jobs()
+        for j in jobs:
+            j["clips"] = counts.get(j["id"], {})
+        return jobs
 
     @app.post("/api/jobs", status_code=201)
     def create_job(body: NewJob) -> dict:
@@ -408,6 +428,103 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
         c, _ = clip_or_404(clip_id)
         p = exported_or_409(c)
         return FileResponse(p, media_type="video/mp4", filename=p.name)
+
+    @app.get("/api/clips")
+    def all_clips(status: str | None = None, exported: bool = False, limit: int = 60) -> list[dict]:
+        """Clips across jobs. status=candidate: waiting for review (best first);
+        exported=true: exported clips (newest first)."""
+        rows = db.list_all_clips(status=status, limit=2000 if (status or exported) else limit)
+        out = []
+        for r in rows:
+            v = clip_view(r)
+            if exported and not v["exported_to"]:
+                continue
+            v["job"] = {"id": r["job_id"], "title": r.get("job_title"), "platform": r.get("job_platform")}
+            out.append(v)
+        if status == "candidate":
+            out.sort(key=lambda v: -(v["score"] or 0))
+        return out[:limit]
+
+    @app.get("/api/jobs/{job_id}/thumb")
+    def job_thumb(job_id: str):
+        """A picture for the job card: the platform's thumbnail, else a frame from the video."""
+        job = job_or_404(job_id)
+        m = job.get("meta") or {}
+        if str(m.get("thumbnail") or "").startswith("http"):
+            return RedirectResponse(m["thumbnail"])
+        if job.get("platform") == "youtube" and m.get("video_id"):
+            return RedirectResponse(f"https://i.ytimg.com/vi/{m['video_id']}/hqdefault.jpg")
+        paths = runner.job_paths(job_id)
+        thumb = paths.root / "thumb.jpg"
+        if not thumb.exists():
+            src, at = None, 5.0
+            if m.get("local_path") and Path(m["local_path"]).exists():
+                src = Path(m["local_path"])
+                at = float((m.get("range") or [None])[0] or 0) + min(60.0, float(m.get("duration") or 60) * 0.1)
+            else:
+                segs = clip_svc.load_segments(paths)
+                if segs and Path(segs[0]["path"]).exists():
+                    src = Path(segs[0]["path"])
+            if not src:
+                raise HTTPException(404, "No picture yet")
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{at:.1f}",
+                                "-i", str(src), "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(thumb)],
+                               capture_output=True, timeout=60)
+            if r.returncode != 0 or not thumb.exists():
+                raise HTTPException(404, "No picture yet")
+        return FileResponse(thumb, media_type="image/jpeg")
+
+    @app.get("/api/clips/{clip_id}/waveform")
+    def clip_waveform(clip_id: int, bins: int = 600) -> dict:
+        """Loudness peaks of the audio around the clip, for the editor's trim timeline."""
+        import numpy as np
+        from .. import whisper
+        c, job = clip_or_404(clip_id)
+        paths = runner.job_paths(job["id"])
+        if not paths.audio.exists():
+            raise HTTPException(404, "No audio")
+        seg = clip_svc.find_segment(paths, c["start_s"], c["end_s"])
+        pad = cfg.download.segment_padding
+        t0 = seg["t0"] if seg else c["start_s"] - pad
+        t1 = seg["t1"] if seg else c["end_s"] + pad
+        off = float((job.get("meta") or {}).get("audio_offset") or 0)
+        t0 = max(t0, off)
+        a = whisper.read_wav(paths.audio, t0 - off, t1 - off)
+        bins = max(50, min(2000, bins))
+        if len(a) < bins:
+            return {"t0": t0, "t1": t1, "peaks": []}
+        n = len(a) // bins
+        p = np.abs(a[: n * bins]).reshape(bins, n).max(axis=1)
+        ref = float(np.percentile(p, 99)) or 1.0
+        return {"t0": round(t0, 3), "t1": round(t1, 3), "peaks": [round(float(min(1.0, v / ref)), 3) for v in p]}
+
+    @app.get("/api/jobs/{job_id}/log")
+    def job_log(job_id: str, lines: int = 300) -> Response:
+        job_or_404(job_id)
+        p = runner.job_paths(job_id).log
+        text = p.read_text(encoding="utf-8", errors="replace").splitlines()[-max(10, min(5000, lines)):] if p.exists() else []
+        return Response("\n".join(text), media_type="text/plain; charset=utf-8")
+
+    @app.put("/api/upload")
+    async def upload_file(request: Request, name: str) -> dict:
+        """Receive a dropped video file (streamed) into <data_dir>/uploads/ and return its path."""
+        import re as _re
+        safe = _re.sub(r"[^\w.\- ]+", "_", Path(name).name).strip() or "video.mp4"
+        if Path(safe).suffix.lower() not in (".mp4", ".mkv", ".mov", ".webm", ".flv", ".ts", ".avi", ".m4v"):
+            raise HTTPException(400, "Drop a video file (mp4, mkv, mov, webm, flv, ts, avi).")
+        folder = cfg.paths.data_dir / "uploads"
+        folder.mkdir(parents=True, exist_ok=True)
+        dst = folder / safe
+        k = 1
+        while dst.exists():
+            dst = folder / f"{Path(safe).stem} ({k}){Path(safe).suffix}"
+            k += 1
+        tmp = dst.with_suffix(dst.suffix + ".part")
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        tmp.replace(dst)
+        return {"path": str(dst), "size": dst.stat().st_size}
 
     @app.get("/api/caption_styles")
     def caption_styles() -> dict:

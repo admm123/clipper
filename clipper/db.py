@@ -184,6 +184,27 @@ class Database:
             return [_row(r) for r in c.execute(  # type: ignore[misc]
                 "SELECT * FROM clips WHERE job_id = ? ORDER BY rank", (job_id,))]
 
+    def clip_counts(self) -> dict[str, dict[str, int]]:
+        """{job_id: {status: count}} for every job with clips."""
+        out: dict[str, dict[str, int]] = {}
+        with self.conn() as c:
+            for r in c.execute("SELECT job_id, status, COUNT(*) AS n FROM clips GROUP BY job_id, status"):
+                out.setdefault(r["job_id"], {})[r["status"]] = r["n"]
+        return out
+
+    def list_all_clips(self, status: str | None = None, limit: int = 200) -> list[dict]:
+        """Clips across all jobs, with the job's title and platform (for Home, Review, Exports)."""
+        sql = ("SELECT clips.*, jobs.title AS job_title, jobs.platform AS job_platform FROM clips"
+               " JOIN jobs ON jobs.id = clips.job_id")
+        args: list[Any] = []
+        if status:
+            sql += " WHERE clips.status = ?"
+            args.append(status)
+        sql += " ORDER BY clips.id DESC LIMIT ?"
+        args.append(limit)
+        with self.conn() as c:
+            return [_row(r) for r in c.execute(sql, args)]  # type: ignore[misc]
+
     def mark_interrupted(self) -> None:
         """On start-up, anything still 'running' was killed by a restart."""
         with self.conn() as c:
