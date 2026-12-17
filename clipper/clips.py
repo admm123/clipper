@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import captions, faces, media, video, whisper
-from .steps.base import JobPaths, StepError
+from .steps.base import Cancelled, JobPaths, StepError
 
 LAYOUTS = ("blur", "split", "face", "crop")
 
@@ -138,8 +138,12 @@ def accurate_words(cfg, system, db, job: dict, clip: dict, paths: JobPaths,
     offset = float(tr.get("offset") or (job.get("meta") or {}).get("audio_offset") or 0)
     audio = whisper.read_wav(paths.audio, a - offset, b - offset)
     lang = tr.get("language") or tc.language
+    def seg_done(t: float) -> None:
+        if on_progress:
+            f = min(1.0, max(0.0, t / max(1e-6, b - a)))
+            on_progress(f, f"Accurate captions ({name}) {f * 100:.0f}%")
     segs, _, _ = whisper.transcribe_array(model, audio, lang, offset=a, beam_size=tc.caption_beam_size,
-                                         cancel=cancel)
+                                         on_segment=seg_done, cancel=cancel)
     words = [{"start": w["start"], "end": w["end"], "word": w["word"].strip()}
              for s in segs for w in s["words"] if w["word"].strip()]
     meta = {**m, "words": words, "words_source": f"accurate:{name}", "words_range": [a, b]}
@@ -160,7 +164,8 @@ def choose_layout(clip: dict, preset: dict, default: str) -> str:
 def render_preview(cfg, system, db, job: dict, clip: dict, paths: JobPaths, *, layout: str | None = None,
                    final: bool = False, cancel: threading.Event | None = None,
                    log: Callable[[str], None] | None = None,
-                   on_progress: Callable[[float], None] | None = None) -> dict:
+                   on_progress: Callable[[float], None] | None = None,
+                   on_status: Callable[[str], None] | None = None) -> dict:
     """Render one clip (preview by default) and record it on the clip row."""
     start, end = float(clip["start_s"]), float(clip["end_s"])
     seg = find_segment(paths, start, end)
@@ -198,13 +203,24 @@ def render_preview(cfg, system, db, job: dict, clip: dict, paths: JobPaths, *, l
         ass_path.write_text(captions.build_ass(words, start, end, style=style,
                                                position=float(edit["captions"].get("position") or 0.62),
                                                texts=edit["texts"]), encoding="utf-8")
-    with video.render_lock:
+    # one render at a time (CPU); say so instead of looking stuck while waiting
+    if not video.render_lock.acquire(timeout=0.5):
+        if on_status:
+            on_status("waiting for another render to finish")
+        elif log:
+            log("waiting for another render to finish")
+        while not video.render_lock.acquire(timeout=1):
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+    try:
         video.render(src, seg["t0"], start, end, out, layout=layout,
                      size=video.FINAL if final else video.PREVIEW, encoder=system.encoder,
                      loudness=cfg.render.loudness_lufs, src_w=info["width"], src_h=info["height"],
                      facecam=preset.get("facecam"), gameplay=preset.get("gameplay"), face_track=track,
                      crop=edit["crop"], subtitles=ass_path, fonts_dir=captions.FONTS_DIR,
                      final=final, cancel=cancel, log=log, on_progress=on_progress)
+    finally:
+        video.render_lock.release()
     meta = {**(clip.get("meta") or {}), "rendered_layout": layout,
             ("final_rendered_at" if final else "rendered_at"): time.time()}
     fields = {"meta": meta, "layout": layout}

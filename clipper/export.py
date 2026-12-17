@@ -52,7 +52,7 @@ def upload_text(cfg, system, job: dict, clip: dict, transcript: str) -> dict:
     }
     if not cfg.llm.enabled or not transcript.strip():
         return fallback
-    client = llm_mod.Ollama(cfg.llm.ollama_host, cfg.llm.model.for_device(system.device))
+    client = llm_mod.Ollama(cfg.llm.ollama_host, cfg.llm.model.for_device(system.device), timeout=90)
     try:
         client.check()
         ans = client.json_chat(META_SYSTEM,
@@ -63,9 +63,12 @@ def upload_text(cfg, system, job: dict, clip: dict, transcript: str) -> dict:
         return fallback
     tags = [t if t.startswith("#") else "#" + t for t in (ans.get("hashtags") or []) if isinstance(t, str)]
     tags = [re.sub(r"\s+", "", t) for t in tags][:10]
+    # small models like to repeat the hashtags inside the description: keep them in one place
+    desc = re.sub(r"(?:\s*#\w+)+\s*$", "", str(ans.get("description") or "")).strip()
+    title = re.sub(r"\s*#\w+", "", str(ans.get("title") or "")).strip()
     return {
-        "title": str(ans.get("title") or fallback["title"])[:100],
-        "description": str(ans.get("description") or fallback["description"])[:500],
+        "title": (title or fallback["title"])[:100],
+        "description": (desc or fallback["description"])[:500],
         "hashtags": tags or base_tags,
     }
 
@@ -82,6 +85,7 @@ class ExportManager:
         return self.status.get(job_id) or {"state": "idle"}
 
     def start(self, job_id: str) -> dict:
+        """Start exporting the job's approved clips in a background thread."""
         if self.get(job_id).get("state") == "running":
             raise RuntimeError("An export for this job is already running.")
         approved = [c for c in self.db.list_clips(job_id) if c["status"] == "approved"]
@@ -89,6 +93,7 @@ class ExportManager:
             raise RuntimeError("Approve at least one clip first.")
         self._cancel[job_id] = threading.Event()
         self.status[job_id] = {"state": "running", "done": 0, "total": len(approved), "message": "Starting",
+                               "clip_progress": 0.0, "started_at": time.time(),
                                "folder": None, "files": [], "errors": []}
         threading.Thread(target=self._run, args=(job_id,), name=f"export-{job_id}", daemon=True).start()
         return self.status[job_id]
@@ -100,15 +105,31 @@ class ExportManager:
     def _run(self, job_id: str) -> None:
         st = self.status[job_id]
         cancel = self._cancel[job_id]
+        paths: JobPaths = self.runner.job_paths(job_id)
+
+        def log_line(msg: str) -> None:
+            try:
+                with open(paths.log, "a", encoding="utf-8") as f:
+                    f.write(f"[{datetime.now():%H:%M:%S}] export: {msg}\n" if not msg.startswith("$ ") else msg + "\n")
+            except OSError:
+                pass
+
+        def status(msg: str, frac: float | None = None, quiet: bool = False) -> None:
+            st["message"] = msg
+            if frac is not None:
+                st["clip_progress"] = round(frac, 3)
+            if not quiet:
+                log_line(msg)
+
         try:
             job = self.db.get_job(job_id)
-            paths: JobPaths = self.runner.job_paths(job_id)
             folder = (self.cfg.paths.exports_dir / datetime.now().strftime("%Y-%m-%d")
                       / slug(job.get("title") or job_id, 60))
             folder.mkdir(parents=True, exist_ok=True)
             st["folder"] = str(folder)
             approved = sorted((c for c in self.db.list_clips(job_id) if c["status"] == "approved"),
                               key=lambda c: c["rank"] or 0)
+            log_line(f"started: {len(approved)} clip(s) -> {folder}")
             for i, clip in enumerate(approved):
                 if cancel.is_set():
                     raise Cancelled()
@@ -116,17 +137,20 @@ class ExportManager:
                 try:
                     edit = clip_svc.edit_state(self.cfg, clip)
                     if edit["captions"].get("style") not in (None, "", "none"):
-                        st["message"] = f"{label}: accurate captions"
+                        status(f"{label}: accurate captions (loading model)", 0.0)
                         clip = clip_svc.accurate_words(
                             self.cfg, self.system, self.db, job, clip, paths, cancel=cancel,
-                            on_progress=lambda f, m, lb=label: st.update(message=f"{lb}: {m}"))
-                    st["message"] = f"{label}: rendering 1080×1920"
+                            on_progress=lambda f, m, lb=label: status(f"{lb}: {m}", 0.4 * f, quiet=True))
+                    status(f"{label}: rendering 1080×1920", 0.4)
                     clip = clip_svc.render_preview(
                         self.cfg, self.system, self.db, job, clip, paths, final=True, cancel=cancel,
-                        on_progress=lambda f, lb=label: st.update(message=f"{lb}: rendering {f * 100:.0f}%"))
+                        log=log_line,
+                        on_progress=lambda f, lb=label: status(f"{lb}: rendering {f * 100:.0f}%", 0.4 + 0.5 * f,
+                                                               quiet=True),
+                        on_status=lambda m, lb=label: status(f"{lb}: {m}"))
                     words, _ = clip_svc.clip_words(self.cfg, paths, clip)
                     text = " ".join(w["word"] for w in words)
-                    st["message"] = f"{label}: writing title and hashtags"
+                    status(f"{label}: writing title and hashtags" + (" (AI)" if self.cfg.llm.enabled else ""), 0.9)
                     up = upload_text(self.cfg, self.system, job, clip, text)
                     name = f"{i + 1:02d}_{slug(up['title'])}"
                     dst = folder / f"{name}.mp4"
@@ -139,16 +163,22 @@ class ExportManager:
                     meta = {**(clip.get("meta") or {}), "exported_to": str(dst), "upload": up}
                     self.db.update_clip(clip["id"], meta=meta)
                     st["files"].append(str(dst))
+                    log_line(f"{label}: saved {dst.name}")
                 except (StepError, llm_mod.LLMError) as e:
                     st["errors"].append(f"{label}: {e}")
+                    log_line(f"{label}: failed: {e}")
                 st["done"] = i + 1
+                st["clip_progress"] = 0.0
             st["state"] = "done"
             st["message"] = f"Exported {len(st['files'])} clip(s)" + (f", {len(st['errors'])} failed" if st["errors"] else "")
+            log_line(st["message"])
         except Cancelled:
             st["state"], st["message"] = "cancelled", "Export cancelled"
+            log_line("cancelled")
         except Exception as e:
             log.error("export failed: %s", traceback.format_exc())
             st["state"], st["message"] = "failed", f"Export failed: {e}"
+            log_line(f"failed: {traceback.format_exc()}")
         st["finished_at"] = time.time()
 
 

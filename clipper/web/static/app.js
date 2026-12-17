@@ -473,11 +473,17 @@ async function pollExport() {
   let st;
   try { st = await api(`/api/jobs/${HL.job.id}/export`); } catch { return; }
   const box = $("#hl-export-status");
+  const bar = $("#hl-export-bar");
   if (st.state === "running") {
-    box.textContent = `Exporting ${st.done}/${st.total} · ${st.message}`;
+    const secs = Math.max(0, Math.round(Date.now() / 1000 - st.started_at));
+    box.textContent = `${st.message} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+    bar.hidden = false;
+    $("progress", bar).value = (st.done + (st.clip_progress || 0)) / st.total;
     $("#hl-export").disabled = true;
-    setTimeout(pollExport, 1500);
+    $("#hl-export").textContent = `Exporting ${st.done + 1}/${st.total}…`;
+    setTimeout(pollExport, 1000);
   } else if (st.state === "done" || st.state === "failed" || st.state === "cancelled") {
+    bar.hidden = true;
     box.textContent = st.message + (st.folder ? ` → ${st.folder}` : "") + (st.errors?.length ? ` (${st.errors.join("; ")})` : "");
     box.title = (st.files || []).join("\n");
     updateExportButton();
@@ -493,6 +499,7 @@ async function pollExport() {
     }
   } else {
     box.textContent = "";
+    bar.hidden = true;
   }
 }
 
@@ -613,6 +620,10 @@ function setupHighlights() {
   $("#hl-close").onclick = () => dlg.close();
   $("#hl-facecam").onclick = openFacecam;
   $("#hl-export").onclick = startExport;
+  $("#hl-export-cancel").onclick = async () => {
+    if (!confirm("Stop the export? Clips already exported stay in the folder.")) return;
+    try { await api(`/api/jobs/${HL.job.id}/export/cancel`, { method: "POST" }); } catch (e) { alert(e.message); }
+  };
   document.addEventListener("keydown", hlKeys);
   dlg.addEventListener("close", () => { a.pause(); a.removeAttribute("src"); a.load(); HL = null; });
   a.ontimeupdate = () => {

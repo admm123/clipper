@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -32,10 +33,14 @@ def probe(path: Path) -> dict:
     }
 
 
+STALL_SECONDS = 180
+
+
 def run_ffmpeg(args: list[str], duration: float | None,
                on_progress: Callable[[float], None] | None = None,
                cancel: threading.Event | None = None, log: Callable[[str], None] | None = None) -> None:
-    """Run ffmpeg, reporting 0..1 progress parsed from `-progress pipe:1`."""
+    """Run ffmpeg, reporting 0..1 progress parsed from `-progress pipe:1`. ffmpeg is killed if
+    it prints no progress for STALL_SECONDS (it reports every ~0.5 s while working)."""
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
            "-progress", "pipe:1", "-nostats", *args]
     if log:
@@ -44,8 +49,20 @@ def run_ffmpeg(args: list[str], duration: float | None,
     stderr_lines: list[str] = []
     t = threading.Thread(target=lambda: stderr_lines.extend(proc.stderr), daemon=True)  # type: ignore[arg-type]
     t.start()
+    last = [time.monotonic()]
+    stalled = threading.Event()
+
+    def watchdog() -> None:
+        while proc.poll() is None:
+            if time.monotonic() - last[0] > STALL_SECONDS:
+                stalled.set()
+                proc.kill()
+                return
+            time.sleep(2)
+    threading.Thread(target=watchdog, daemon=True).start()
     try:
         for line in proc.stdout:  # type: ignore[union-attr]
+            last[0] = time.monotonic()
             if cancel is not None and cancel.is_set():
                 proc.kill()
                 raise Cancelled()
@@ -57,6 +74,10 @@ def run_ffmpeg(args: list[str], duration: float | None,
         if proc.poll() is None:
             proc.kill()
     t.join(timeout=2)
+    if stalled.is_set():
+        if log:
+            log(f"ffmpeg made no progress for {STALL_SECONDS} s and was stopped")
+        raise StepError(f"ffmpeg stopped responding (no progress for {STALL_SECONDS} s). Try again.")
     if proc.returncode != 0:
         err = "".join(stderr_lines).strip()
         if log and err:

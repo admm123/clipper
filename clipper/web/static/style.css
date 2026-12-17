@@ -159,7 +159,7 @@ button.ok { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 button.bad { border-color: color-mix(in srgb, var(--err) 45%, transparent); }
 button:disabled { opacity: .5; cursor: default; }
 .hl-actions button { font-size: 12px; padding: 4px 8px; }
-#hl-export-status { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hl-export-status { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* editor */
 #ed-dialog { width: min(1100px, 97vw); max-height: 94vh; }
 .ed-body { display: flex; gap: 18px; align-items: flex-start; }
@@ -213,3 +213,7 @@ a.button:hover { border-color: var(--accent); }
 .up-field input, .up-field textarea { width: 100%; font-size: 13px; resize: vertical; }
 .up-field button { padding: 2px 10px; font-size: 12px; }
 .posted-marks { font-size: 11px; opacity: .85; margin-left: 2px; }
+.export-bar { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+.export-bar progress { flex: 1; height: 10px; accent-color: var(--accent); }
+.export-bar button { padding: 3px 10px; font-size: 12px; }
+.export-bar[hidden] { display: none; }
