@@ -38,13 +38,22 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
 - YouTube: yt-dlp recommends a JavaScript runtime (`deno`) or some formats may be missing.
   Not needed for Twitch.
 
+**Phase 2 notes**
+- Whisper models download once into `models/` (inside `data_dir`), with progress, SHA-256 check and resume.
+- If huggingface.co is blocked, set `transcribe.model_source: modelscope` (mirror of the same models).
+- Speed on this 14-thread CPU with `small`: about 4× real time (a 3-hour stream ≈ 40–45 min).
+- Click **Transcript** on a job to search it and play the audio from any line.
+
+**Where files go**: everything is under `paths.data_dir` in `config.yaml` (default: this folder).
+Set it to e.g. `~/clipper-data` or `D:\Clipper` (Windows paths work under WSL).
+
 Captions are re-transcribed per clip with the accurate model (two-pass). Exports go to `exports/<date>/`.
 
 ## Status
 
 - [x] Phase 0: project, config, ffmpeg/GPU detection, SQLite, job runner with resume, UI shell
 - [x] Phase 1: downloader (audio + chat + viewer clips, time range, local files, yt-dlp auto-update)
-- [ ] Phase 2: transcription
+- [x] Phase 2: transcription (chunked + resumable, word timestamps, searchable transcript with audio playback)
 - [ ] Phase 3: highlight detection
 - [ ] Phase 4: vertical render
 - [ ] Phase 5: captions

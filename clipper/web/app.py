@@ -47,6 +47,7 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
             "version": __version__,
             "system": system.to_dict(),
             "yt_dlp": updater.to_dict() if updater else None,
+            "paths": {k: str(v) for k, v in cfg.paths.model_dump().items()},
             "pipeline": [{"name": s.name, "label": s.label} for s in PIPELINE],
         }
 
@@ -69,6 +70,23 @@ def create_app(cfg: Config, db: Database, system: SystemInfo, runner: JobRunner,
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str) -> dict:
         return job_or_404(job_id)
+
+    @app.get("/api/jobs/{job_id}/transcript")
+    def transcript(job_id: str) -> FileResponse:
+        job_or_404(job_id)
+        p = runner.job_paths(job_id).transcript
+        if not p.exists():
+            raise HTTPException(404, "No transcript yet")
+        return FileResponse(p, media_type="application/json")
+
+    @app.get("/api/jobs/{job_id}/audio")
+    def audio(job_id: str) -> FileResponse:
+        """The job's audio, so the transcript view can play from any line (supports seeking)."""
+        job_or_404(job_id)
+        p = runner.job_paths(job_id).audio
+        if not p.exists():
+            raise HTTPException(404, "No audio yet")
+        return FileResponse(p, media_type="audio/wav")
 
     @app.post("/api/jobs/{job_id}/resume")
     def resume(job_id: str) -> dict:

@@ -31,6 +31,10 @@ async function loadSystem() {
     badge.textContent = "CPU mode";
     badge.className = "badge cpu";
   }
+  if (info.paths) {
+    $("#data-dir").textContent = `Saving to ${info.paths.data_dir}  ·  models in ${info.paths.models_dir}`;
+    $("#data-dir").title = "Change paths.data_dir in config.yaml";
+  }
   badge.title = `Encoder: ${s.encoder} · ffmpeg ${s.ffmpeg_version || "missing"} · ${s.os}`;
 
   const box = $("#warnings");
@@ -119,6 +123,9 @@ function renderJob(job) {
     if (job.status === "blocked") p.style.color = "var(--warn)";
   }
 
+  const trDone = job.steps.some(s => s.step === "transcribe" && s.status === "done");
+  $(".transcript", el).hidden = !trDone;
+  $(".transcript", el).onclick = () => openTranscript(job);
   $(".resume", el).onclick = () => act(() => api(`/api/jobs/${job.id}/resume`, { method: "POST" }));
   $(".cancel", el).onclick = () => act(() => api(`/api/jobs/${job.id}/cancel`, { method: "POST" }));
   $(".delete", el).onclick = () => {
@@ -177,5 +184,81 @@ function setupDialog() {
   };
 }
 
+// ---- transcript viewer ----------------------------------------------------
+let TR = null;   // {segments, offset, els}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function openTranscript(job) {
+  const dlg = $("#tr-dialog");
+  const audio = $("#tr-audio");
+  $("#tr-title").textContent = job.title || job.id;
+  $("#tr-list").textContent = "Loading…";
+  $("#tr-q").value = "";
+  audio.src = `/api/jobs/${job.id}/audio`;
+  dlg.showModal();
+  let data;
+  try { data = await api(`/api/jobs/${job.id}/transcript`); }
+  catch (e) { $("#tr-list").textContent = e.message; return; }
+  TR = { segments: data.segments, offset: data.offset || 0, els: [] };
+  $("#tr-title").textContent = `${job.title || job.id} · ${data.language || "?"} · ${data.model}`;
+  renderTranscript("");
+}
+
+function renderTranscript(q) {
+  const list = $("#tr-list");
+  const needle = q.trim().toLowerCase();
+  const frag = document.createDocumentFragment();
+  TR.els = [];
+  let hits = 0;
+  for (const seg of TR.segments) {
+    if (needle && !seg.text.toLowerCase().includes(needle)) continue;
+    hits++;
+    const row = document.createElement("div");
+    row.className = "tr-row";
+    row.dataset.start = seg.start;
+    row.dataset.end = seg.end;
+    let html = escapeHtml(seg.text);
+    if (needle) {
+      const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      html = html.replace(re, m => `<mark>${m}</mark>`);
+    }
+    row.innerHTML = `<span class="tr-t">${fmtDur(seg.start)}</span><span>${html}</span>`;
+    row.onclick = () => {
+      const a = $("#tr-audio");
+      a.currentTime = Math.max(0, seg.start - TR.offset - 0.3);
+      a.play();
+    };
+    frag.append(row);
+    TR.els.push(row);
+  }
+  list.replaceChildren(frag);
+  $("#tr-count").textContent = needle ? `${hits} match${hits === 1 ? "" : "es"}` : `${TR.segments.length} lines`;
+}
+
+function setupTranscript() {
+  const dlg = $("#tr-dialog");
+  const audio = $("#tr-audio");
+  $("#tr-close").onclick = () => dlg.close();
+  dlg.addEventListener("close", () => { audio.pause(); audio.removeAttribute("src"); audio.load(); });
+  let t;
+  $("#tr-q").oninput = (e) => { clearTimeout(t); t = setTimeout(() => renderTranscript(e.target.value), 150); };
+  let last = null;
+  audio.ontimeupdate = () => {
+    if (!TR) return;
+    const now = audio.currentTime + TR.offset;
+    const cur = TR.els.find(r => now >= +r.dataset.start && now < +r.dataset.end);
+    if (cur && cur !== last) {
+      last?.classList.remove("now");
+      cur.classList.add("now");
+      cur.scrollIntoView({ block: "nearest" });
+      last = cur;
+    }
+  };
+}
+
 loadSystem().then(refresh);
+setupTranscript();
 setupDialog();

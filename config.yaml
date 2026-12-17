@@ -7,8 +7,15 @@ server:
   open_browser: false    # true = open the UI on start-up (may not work inside WSL)
 
 paths:
-  jobs_dir: jobs
-  exports_dir: exports
+  # Where Clipper keeps everything it downloads and makes. The other paths are inside it
+  # unless you give them as absolute paths. Examples:
+  #   data_dir: ~/clipper-data       (Linux home: fastest inside WSL)
+  #   data_dir: D:\Clipper            (Windows drive: easy to open in Explorer, slower from WSL)
+  # Changing it starts with an empty job list; move the old folders over to keep old jobs.
+  data_dir: .            # . = this project folder
+  jobs_dir: jobs         # one folder per job: audio, chat, transcript, clips
+  exports_dir: exports   # approved clips, ready to upload
+  models_dir: models     # whisper models (small ≈ 0.5 GB, medium ≈ 1.5 GB, large-v3 ≈ 3 GB)
   database: clipper.db
 
 hardware:
@@ -25,6 +32,10 @@ transcribe:
   fast_model:     {cpu: small,  cuda: large-v3-turbo}
   caption_model:  {cpu: medium, cuda: large-v3}
   language: null         # null = auto-detect (German and English both work)
+  model_source: huggingface   # huggingface (official) | modelscope (mirror, if huggingface.co is blocked)
+  chunk_minutes: 10      # progress is saved per chunk, so a crash at hour 2 doesn't restart from zero
+  fast_beam_size: 1      # 1 = greedy, ~3x faster on CPU with near-identical text (fine for scoring)
+  caption_beam_size: 5   # captions are few and short, so use the more accurate setting
 
 llm:
   enabled: true

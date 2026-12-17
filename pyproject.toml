@@ -8,11 +8,12 @@ dependencies = [
     "uvicorn>=0.30",
     "pyyaml>=6.0",
     "pydantic>=2.7",
-    "yt-dlp[default,curl-cffi]>=2026.12.12",   # auto-updated on start-up (download.auto_update_ytdlp)
+    "yt-dlp[default,curl-cffi]>=2026.12.12",
+    "faster-whisper>=1.2",   # auto-updated on start-up (download.auto_update_ytdlp)
 ]
 
 [project.optional-dependencies]
-# Later phases add: faster-whisper, mediapipe, ...
+# Later phases add: mediapipe, ...
 
 [build-system]
 requires = ["setuptools>=68"]

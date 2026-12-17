@@ -27,7 +27,7 @@ class Source:
     platform: str       # twitch | youtube | kick | local
 
 
-def _windows_to_wsl(p: str) -> str:
+def windows_to_wsl(p: str) -> str:
     """Let people paste C:\\Users\\... paths when running inside WSL."""
     m = re.match(r"^([A-Za-z]):[\\/](.*)$", p)
     if m and Path("/mnt").exists():
@@ -48,7 +48,7 @@ def parse_source(raw: str) -> Source:
                 return Source(normalise_url(url, platform), "url", platform)
         raise SourceError(f"“{host}” is not supported. Use a Twitch, YouTube or Kick link.")
 
-    path = Path(_windows_to_wsl(raw)).expanduser()
+    path = Path(windows_to_wsl(raw)).expanduser()
     if not path.exists():
         raise SourceError(f"File not found: {path}")
     if path.is_dir():

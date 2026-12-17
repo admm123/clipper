@@ -5,3 +5,4 @@ jobs/
 exports/
 clipper.db*
 .graphify/
+models/

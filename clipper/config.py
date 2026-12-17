@@ -19,8 +19,12 @@ class ServerCfg(BaseModel):
 
 
 class PathsCfg(BaseModel):
+    # Everything Clipper writes goes under data_dir. The others are relative to it
+    # unless given as absolute paths.
+    data_dir: Path = Path(".")
     jobs_dir: Path = Path("jobs")
     exports_dir: Path = Path("exports")
+    models_dir: Path = Path("models")
     database: Path = Path("clipper.db")
 
 
@@ -46,6 +50,10 @@ class TranscribeCfg(BaseModel):
     fast_model: ModelByDevice = ModelByDevice(cpu="small", cuda="large-v3-turbo")
     caption_model: ModelByDevice = ModelByDevice(cpu="medium", cuda="large-v3")
     language: str | None = None
+    model_source: Literal["huggingface", "modelscope"] = "huggingface"
+    chunk_minutes: float = 10
+    fast_beam_size: int = 1      # greedy: ~3x faster on CPU, near-identical text
+    caption_beam_size: int = 5
 
 
 class LlmCfg(BaseModel):
@@ -84,10 +92,18 @@ class Config(BaseModel):
     render: RenderCfg = RenderCfg()
 
     def resolve_paths(self, base: Path) -> None:
-        for name in ("jobs_dir", "exports_dir", "database"):
-            p: Path = getattr(self.paths, name)
-            if not p.is_absolute():
-                setattr(self.paths, name, (base / p).resolve())
+        p = self.paths
+        p.data_dir = _abs(p.data_dir, base)
+        for name in ("jobs_dir", "exports_dir", "models_dir", "database"):
+            setattr(p, name, _abs(getattr(p, name), p.data_dir))
+
+
+def _abs(p: Path, base: Path) -> Path:
+    """~ and Windows paths (D:\\clips → /mnt/d/clips under WSL) are accepted."""
+    from .sources import windows_to_wsl
+
+    p = Path(windows_to_wsl(str(p))).expanduser()
+    return p if p.is_absolute() else (base / p).resolve()
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -97,6 +113,6 @@ def load_config(path: Path | None = None) -> Config:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     cfg = Config.model_validate(data)
     cfg.resolve_paths(path.parent)
-    cfg.paths.jobs_dir.mkdir(parents=True, exist_ok=True)
-    cfg.paths.exports_dir.mkdir(parents=True, exist_ok=True)
+    for d in (cfg.paths.jobs_dir, cfg.paths.exports_dir, cfg.paths.models_dir, cfg.paths.database.parent):
+        d.mkdir(parents=True, exist_ok=True)
     return cfg
