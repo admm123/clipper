@@ -44,6 +44,10 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
 - Speed on this 14-thread CPU with `small`: about 4× real time (a 3-hour stream ≈ 40–45 min).
 - Click **Transcript** on a job to search it and play the audio from any line.
 
+**Settings**: click **Settings** in the header to change folders, models, language, scoring weights,
+LLM and more. Changes are written to `config.yaml` (comments kept). Most apply immediately;
+folders, device, encoder and port need a restart, which the Settings page can do.
+
 **Where files go**: everything is under `paths.data_dir` in `config.yaml` (default: this folder).
 Set it to e.g. `~/clipper-data` or `D:\Clipper` (Windows paths work under WSL).
 

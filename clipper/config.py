@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_DIR / "config.yaml"
@@ -81,6 +81,7 @@ class RenderCfg(BaseModel):
 
 
 class Config(BaseModel):
+    _path: Path = PrivateAttr(default=DEFAULT_CONFIG_PATH)   # the config.yaml it came from
     server: ServerCfg = ServerCfg()
     paths: PathsCfg = PathsCfg()
     hardware: HardwareCfg = HardwareCfg()
@@ -112,6 +113,7 @@ def load_config(path: Path | None = None) -> Config:
     if path.exists():
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     cfg = Config.model_validate(data)
+    cfg._path = path.resolve()
     cfg.resolve_paths(path.parent)
     for d in (cfg.paths.jobs_dir, cfg.paths.exports_dir, cfg.paths.models_dir, cfg.paths.database.parent):
         d.mkdir(parents=True, exist_ok=True)

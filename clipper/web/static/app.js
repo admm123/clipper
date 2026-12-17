@@ -259,6 +259,180 @@ function setupTranscript() {
   };
 }
 
+// ---- settings ---------------------------------------------------------------
+let ST = null;   // last GET /api/settings
+
+async function openSettings() {
+  $("#st-error").hidden = true;
+  $("#st-saved").textContent = "";
+  $("#st-body").textContent = "Loading…";
+  $("#settings-dialog").showModal();
+  try { ST = await api("/api/settings"); } catch (e) { $("#st-body").textContent = e.message; return; }
+  renderSettings();
+}
+
+function fieldInput(f, value) {
+  let input;
+  if (f.type === "bool") {
+    input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = !!value;
+  } else if (f.type === "select" || f.type === "model") {
+    input = document.createElement("select");
+    const opts = f.options.map(o => [...o]);
+    if (value != null && value !== "" && !opts.some(o => String(o[0]) === String(value)))
+      opts.push([value, String(value)]);   // keep a custom value from config.yaml
+    for (const [v, label] of opts) {
+      const o = document.createElement("option");
+      o.value = v;
+      const have = f.type === "model" && ST.downloaded_models.includes(String(v));
+      o.textContent = label + (have ? "  ✓ downloaded" : "");
+      input.append(o);
+    }
+    input.value = value == null ? "" : String(value);
+  } else {
+    input = document.createElement("input");
+    input.type = f.type === "number" ? "number" : "text";
+    for (const k of ["min", "max", "step"]) if (f[k] != null) input[k] = f[k];
+    input.value = value == null ? "" : value;
+    if (f.suggest === "ollama" && ST.ollama_models) {
+      const dl = document.createElement("datalist");
+      dl.id = "dl-" + f.key.replace(/\./g, "-");
+      for (const m of ST.ollama_models) { const o = document.createElement("option"); o.value = m; dl.append(o); }
+      input.setAttribute("list", dl.id);
+      input.after(dl);
+      input._extra = dl;
+    }
+  }
+  input.dataset.key = f.key;
+  input.dataset.type = f.type;
+  return input;
+}
+
+function readInput(input) {
+  if (input.dataset.type === "bool") return input.checked;
+  if (input.dataset.type === "number") return input.value === "" ? null : Number(input.value);
+  return input.value;
+}
+
+function renderSettings() {
+  const body = $("#st-body");
+  body.replaceChildren();
+  $("#st-file").textContent = `Saved to ${ST.config_file}. Most changes apply immediately; ones marked “restart” need a restart.`;
+  const adv = $("#st-advanced").checked;
+  for (const sec of ST.spec) {
+    const fields = sec.fields.filter(f => adv || !f.advanced);
+    if (!fields.length) continue;
+    const fs = document.createElement("fieldset");
+    const lg = document.createElement("legend");
+    lg.textContent = sec.title;
+    fs.append(lg);
+    for (const f of fields) {
+      const row = document.createElement("div");
+      row.className = "st-row" + (f.type === "bool" ? " bool" : "");
+      row.dataset.key = f.key;
+      const label = document.createElement("label");
+      label.textContent = f.label;
+      if (f.restart) {
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "restart";
+        label.append(" ", tag);
+      }
+      const input = fieldInput(f, ST.values[f.key]);
+      input.id = "st-" + f.key;
+      label.htmlFor = input.id;
+      const ctl = document.createElement("div");
+      ctl.className = "ctl";
+      ctl.append(input);
+      if (input._extra) ctl.append(input._extra);
+      const hint = document.createElement("div");
+      hint.className = "hint";
+      let text = f.help || "";
+      if (f.type === "path") {
+        const short = f.key.split(".")[1];
+        if (ST.resolved_paths[short]) text = `Now: ${ST.resolved_paths[short]}` + (text ? ` · ${text}` : "");
+      }
+      if (f.key === "hardware.device")
+        text = `Detected: ${ST.detected.gpu ? "GPU · " + ST.detected.gpu : "no NVIDIA GPU, CPU"} · ${text}`;
+      if (f.key === "llm.model")
+        text = (ST.ollama_models ? `Installed in Ollama: ${ST.ollama_models.join(", ") || "none"}`
+                                 : "Ollama is not reachable at the address above") + ` · ${text}`;
+      hint.textContent = text;
+      const err = document.createElement("div");
+      err.className = "error field-error";
+      err.hidden = true;
+      ctl.append(err);
+      row.append(label, ctl, hint);
+      fs.append(row);
+    }
+    body.append(fs);
+  }
+  showRestart(ST.restart_pending);
+}
+
+function showRestart(pending) {
+  const box = $("#st-restart");
+  box.hidden = !pending.length;
+  $("#st-restart-text").textContent = `Restart needed for: ${pending.join(", ")}. `;
+}
+
+async function saveSettings(ev) {
+  ev.preventDefault();
+  $("#st-error").hidden = true;
+  for (const e of document.querySelectorAll(".field-error")) e.hidden = true;
+  const changes = {};
+  for (const input of document.querySelectorAll("#st-body [data-key]")) {
+    if (!input.dataset.type) continue;
+    const v = readInput(input);
+    const old = ST.values[input.dataset.key];
+    if (String(v ?? "") !== String(old ?? "")) changes[input.dataset.key] = v;
+  }
+  if (!Object.keys(changes).length) { $("#st-saved").textContent = "Nothing changed."; return; }
+  const res = await fetch("/api/settings", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values: changes }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const d = data.detail || {};
+    $("#st-error").textContent = d.message || d || "Could not save.";
+    $("#st-error").hidden = false;
+    for (const [k, msg] of Object.entries(d.errors || {})) {
+      const el = document.querySelector(`.st-row[data-key="${k}"] .field-error`);
+      if (el) { el.textContent = msg; el.hidden = false; }
+    }
+    return;
+  }
+  ST = data;
+  renderSettings();
+  $("#st-saved").textContent = `Saved ${Object.keys(changes).length} setting(s).`;
+  loadSystem();
+}
+
+async function restartApp() {
+  try { await api("/api/restart", { method: "POST" }); }
+  catch (e) { alert(e.message); return; }
+  $("#st-restart-text").textContent = "Restarting… ";
+  $("#st-restart-btn").disabled = true;
+  await new Promise(r => setTimeout(r, 1500));
+  for (let i = 0; i < 60; i++) {
+    try { await api("/api/system"); location.reload(); return; } catch {}
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  alert("Clipper did not come back. Check the terminal where it runs.");
+}
+
+function setupSettings() {
+  $("#open-settings").onclick = openSettings;
+  $("#st-close").onclick = () => $("#settings-dialog").close();
+  $("#st-advanced").onchange = () => ST && renderSettings();
+  $("#settings-form").onsubmit = saveSettings;
+  $("#st-restart-btn").onclick = restartApp;
+  $("#data-dir").onclick = openSettings;
+}
+
 loadSystem().then(refresh);
 setupTranscript();
+setupSettings();
 setupDialog();

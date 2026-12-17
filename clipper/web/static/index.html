@@ -11,6 +11,7 @@
     <h1>Clipper</h1>
     <span id="device" class="badge" title="">…</span>
     <span class="spacer"></span>
+    <button id="open-settings">Settings</button>
     <button id="new-job" class="primary">New job</button>
   </header>
 
@@ -43,6 +44,29 @@
         <span class="spacer"></span>
         <button type="button" id="cancel-new">Cancel</button>
         <button type="submit" class="primary">Start</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form id="settings-form" novalidate>
+      <div class="st-head">
+        <h2>Settings</h2>
+        <span class="spacer"></span>
+        <label class="inline"><input type="checkbox" id="st-advanced"> Show advanced</label>
+      </div>
+      <p class="muted small" id="st-file"></p>
+      <div id="st-restart" class="warning" hidden>
+        <span id="st-restart-text"></span>
+        <button type="button" id="st-restart-btn" class="primary">Restart now</button>
+      </div>
+      <div id="st-body"></div>
+      <p id="st-error" class="error" hidden></p>
+      <div class="row st-foot">
+        <span id="st-saved" class="muted small"></span>
+        <span class="spacer"></span>
+        <button type="button" id="st-close">Close</button>
+        <button type="submit" class="primary" id="st-save">Save</button>
       </div>
     </form>
   </dialog>

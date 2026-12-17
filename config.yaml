@@ -32,7 +32,7 @@ transcribe:
   fast_model:     {cpu: small,  cuda: large-v3-turbo}
   caption_model:  {cpu: medium, cuda: large-v3}
   language: null         # null = auto-detect (German and English both work)
-  model_source: huggingface   # huggingface (official) | modelscope (mirror, if huggingface.co is blocked)
+  model_source: modelscope    # huggingface (official) | modelscope (mirror, if huggingface.co is blocked)
   chunk_minutes: 10      # progress is saved per chunk, so a crash at hour 2 doesn't restart from zero
   fast_beam_size: 1      # 1 = greedy, ~3x faster on CPU with near-identical text (fine for scoring)
   caption_beam_size: 5   # captions are few and short, so use the more accurate setting

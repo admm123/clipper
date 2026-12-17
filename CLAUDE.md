@@ -31,6 +31,10 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   cancel); language locked after the first chunk; own model downloader (progress, SHA-256,
   resume, `model_source: huggingface | modelscope`); greedy decoding for the fast pass;
   searchable Transcript dialog with audio playback.
+- [x] **Settings page** (`clipper/settings.py`): every config.yaml option editable in the UI, written
+  back with ruamel.yaml (comments kept), validated with the pydantic models, applied live except
+  restart-only keys (paths, device, encoder, port); `/api/restart` re-execs the process. New
+  config options must also be added to `SPEC` in `settings.py`.
 - [ ] **Phase 3: highlight detection (NEXT)**. See the PDF. Signals scored every 5 s:
   chat activity vs rolling average (+ emotes such as KEKW / LUL / "clip it"), viewer clips,
   audio loudness spikes, local LLM (Ollama, e.g. qwen2.5:7b) rating transcript windows. Combine
