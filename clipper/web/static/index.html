@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Clipper</title>
   <link rel="stylesheet" href="/static/style.css">
+  <style>
+    @font-face { font-family: "Anton"; src: url("/api/fonts/Anton-Regular.ttf"); }
+    @font-face { font-family: "Poppins ExtraBold"; src: url("/api/fonts/Poppins-ExtraBold.ttf"); }
+    @font-face { font-family: "Bebas Neue"; src: url("/api/fonts/BebasNeue-Regular.ttf"); }
+  </style>
 </head>
 <body>
   <header>
@@ -75,11 +80,14 @@
     <div class="tr-head">
       <h2 id="hl-title">Highlights</h2>
       <span class="spacer"></span>
+      <span id="hl-export-status" class="muted small"></span>
+      <button type="button" id="hl-export" class="primary" hidden>Export approved</button>
       <button type="button" id="hl-facecam" hidden>Facecam…</button>
       <button type="button" id="hl-close">Close</button>
     </div>
     <canvas id="hl-chart" height="110"></canvas>
     <div id="hl-legend" class="muted small"></div>
+    <div class="muted small">Keys: ↑ ↓ select · A approve · R reject · E edit · Space play</div>
     <audio id="hl-audio" controls preload="none"></audio>
     <div id="hl-list"></div>
   </dialog>
@@ -104,6 +112,100 @@
       <span id="fc-msg" class="muted small"></span>
       <span class="spacer"></span>
       <button type="button" id="fc-save" class="primary">Save &amp; re-render split clips</button>
+    </div>
+  </dialog>
+
+  <dialog id="ed-dialog">
+    <div class="tr-head">
+      <h2 id="ed-h">Edit clip</h2>
+      <span id="ed-status" class="pill"></span>
+      <span class="spacer"></span>
+      <button type="button" id="ed-prev" title="Previous clip (←)">◀</button>
+      <button type="button" id="ed-next" title="Next clip (→)">▶</button>
+      <button type="button" id="ed-close">Close</button>
+    </div>
+    <div class="ed-body">
+      <div class="ed-left">
+        <div id="ed-stage">
+          <video id="ed-video" playsinline controls></video>
+          <div id="ed-overlay"></div>
+        </div>
+        <p class="muted small">Drag texts and the dashed caption line to move them. The preview updates after re-rendering.</p>
+        <div class="row tight">
+          <button type="button" id="ed-render" class="primary">Save &amp; re-render</button>
+          <span id="ed-msg" class="muted small"></span>
+        </div>
+        <div class="row tight">
+          <button type="button" id="ed-approve" class="ok">✓ Approve (A)</button>
+          <button type="button" id="ed-reject" class="bad">✕ Reject (R)</button>
+        </div>
+      </div>
+      <div class="ed-right">
+        <section>
+          <h3>Title</h3>
+          <input id="ed-title" maxlength="200">
+        </section>
+        <section>
+          <h3>Trim <span id="ed-len" class="muted small"></span></h3>
+          <div class="trim"><span>Start</span>
+            <button type="button" data-trim="start:-1">−1 s</button><button type="button" data-trim="start:-0.1">−0.1</button>
+            <b id="ed-start"></b>
+            <button type="button" data-trim="start:0.1">+0.1</button><button type="button" data-trim="start:1">+1 s</button></div>
+          <div class="trim"><span>End</span>
+            <button type="button" data-trim="end:-1">−1 s</button><button type="button" data-trim="end:-0.1">−0.1</button>
+            <b id="ed-end"></b>
+            <button type="button" data-trim="end:0.1">+0.1</button><button type="button" data-trim="end:1">+1 s</button></div>
+          <p id="ed-limits" class="muted small"></p>
+        </section>
+        <section>
+          <h3>Layout &amp; crop</h3>
+          <div class="row tight">
+            <select id="ed-layout">
+              <option value="blur">Blurred fill</option><option value="crop">Crop (fill the screen)</option>
+              <option value="split">Split screen</option><option value="face">Follow face</option>
+            </select>
+            <button type="button" id="ed-crop-btn">Crop…</button>
+            <button type="button" id="ed-crop-clear">Reset crop</button>
+          </div>
+          <p id="ed-crop-info" class="muted small"></p>
+        </section>
+        <section>
+          <h3>Captions</h3>
+          <div class="row tight">
+            <select id="ed-cap-style"></select>
+            <label class="inline small">Height <input type="range" id="ed-cap-pos" min="0.08" max="0.92" step="0.01"></label>
+          </div>
+          <div class="row tight">
+            <span id="ed-words-src" class="muted small"></span>
+            <span class="spacer"></span>
+            <button type="button" id="ed-accurate">Make accurate captions</button>
+          </div>
+          <div id="ed-words" class="words"></div>
+          <p class="muted small">Click a word to fix it; clear it to remove it. Timing is kept.</p>
+        </section>
+        <section>
+          <h3>Text on screen</h3>
+          <div id="ed-texts"></div>
+          <div class="row tight">
+            <button type="button" id="ed-add-text">+ Add text</button>
+            <button type="button" id="ed-add-title">+ Add the title as text</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="crop-dialog">
+    <div class="tr-head">
+      <h2>Crop</h2>
+      <span class="spacer"></span>
+      <button type="button" id="crop-close">Close</button>
+    </div>
+    <p id="crop-help" class="muted small"></p>
+    <div id="crop-stage"><img id="crop-img" alt="frame" draggable="false"><div class="fc-box crop" id="crop-box"></div></div>
+    <div class="row">
+      <span class="spacer"></span>
+      <button type="button" id="crop-ok" class="primary">Use this crop</button>
     </div>
   </dialog>
 

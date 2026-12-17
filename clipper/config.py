@@ -49,7 +49,7 @@ class ModelByDevice(BaseModel):
 
 class TranscribeCfg(BaseModel):
     fast_model: ModelByDevice = ModelByDevice(cpu="small", cuda="large-v3-turbo")
-    caption_model: ModelByDevice = ModelByDevice(cpu="medium", cuda="large-v3")
+    caption_model: ModelByDevice = ModelByDevice(cpu="small", cuda="large-v3")
     language: str | None = None
     model_source: Literal["huggingface", "modelscope"] = "huggingface"
     chunk_minutes: float = 10
@@ -95,7 +95,9 @@ class ClipsCfg(BaseModel):
 class RenderCfg(BaseModel):
     encoder: Literal["auto", "nvenc", "x264"] = "auto"
     loudness_lufs: float = -14
-    default_layout: Literal["auto", "blur", "split", "face"] = "auto"   # auto: split if a facecam is known
+    default_layout: Literal["auto", "blur", "split", "face", "crop"] = "auto"   # auto: split if a facecam is known
+    caption_style: str = "bold"     # bold | clean | boxed | tall | none
+    caption_position: float = 0.62  # vertical centre of the captions, 0 = top, 1 = bottom
     detect_facecam: bool = True     # guess the facecam box from face positions (adjustable in the UI)
 
 

@@ -19,7 +19,7 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
 - The user prefers plain explanations and wants to be
   asked when a decision is theirs, with improvement ideas welcome.
 
-## Status (as of 2026-12-17)
+## Status (as of 2026-12-17, all phases built)
 - [x] **Phase 0**: config, ffmpeg/GPU detection, SQLite, background job runner with resume and
   per-step rerun, UI shell.
 - [x] **Phase 1** (`clipper/steps/fetch.py`): yt-dlp as a library for metadata + audio only;
@@ -51,8 +51,22 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   UI, stored per streamer in `<data_dir>/presets.json`; on-demand re-render endpoint.
   Lessons: direct ffmpeg on YouTube URLs now returns 403 (needs yt-dlp's cookies), and YouTube
   audio for a time range is downloaded whole (fast) and trimmed locally.
-- [ ] **Phase 5: captions (NEXT)**: `video.render` already accepts `subtitles=` (an .ass path).
-- [ ] Phase 6: review UI (approve / reject / adjust) + export to `exports/<date>/`.
+- [x] **Phase 5** (`captions.py`): ASS file per clip (PlayRes 1080x1920, libass `subtitles` filter
+  with `fontsdir=clipper/fonts`, bundled OFL fonts Anton / Poppins ExtraBold / Bebas Neue); one
+  Dialogue per word with the current word highlighted; styles bold / clean / boxed / tall / none.
+  Previews use fast-pass words; `clips.accurate_words` re-transcribes clip ± padding with
+  `caption_model` (default CPU model lowered from medium to small: ~60 s per 30 s clip on CPU).
+  Hand-corrected words (`meta.words_source == "edited"`) are never overwritten.
+- [x] **Phase 6**: approve / reject (buttons + keys), clip editor dialog (title, trim within the
+  downloaded segment, layouts incl. new `crop` = user-placed 9:16 window filling the screen, crop
+  for blur, captions style/height/word fixes, text overlays with font/size/colour/box/time range,
+  dragged on the video). Saved in `clip.meta.edit = {captions, texts, crop}` via PATCH
+  `/api/clips/{id}`. `export.py`: background export of approved clips (accurate captions → final
+  1080x1920 60 fps render → `exports/<date>/<stream>/NN_title.mp4` + `.txt` with title,
+  description, hashtags from Ollama or a template). Tested in headless Chromium (Playwright with
+  the cached chromium in `~/.cache/ms-playwright`), including drag, crop and re-render.
+- Ideas not built yet: zoom/punch-in keyframes, background music, a progress bar per clip in the
+  list during export, direct upload to TikTok/YouTube.
 
 ## Verified vs not verified
 - Tested: local files, YouTube download (incl. time ranges), transcription with the tiny and
@@ -63,7 +77,8 @@ The full plan is `Local stream clipper MVP plan.pdf` (Phases 0–6). Setup and p
   with range 0:00–0:20:00, and check that the fetch step reports chat messages and viewer clips.
   If GQL fails, `clipper/twitch.py` holds the persisted-query hash, the raw-query fallback and
   the client id.
-- The Transcript dialog has not been clicked through in a real browser yet.
+- The Transcript dialog has not been clicked through in a real browser yet (Highlights, editor and
+  crop dialogs have, headless).
 
 ## Environment notes
 - WSL2 Ubuntu, Python 3.12, `.venv` in the project folder, ffmpeg 6.1 from apt.

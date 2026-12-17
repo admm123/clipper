@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import faces, media, video
+from . import captions, faces, media, video, whisper
 from .steps.base import JobPaths, StepError
 
-LAYOUTS = ("blur", "split", "face")
+LAYOUTS = ("blur", "split", "face", "crop")
 
 
 # ---- segments -----------------------------------------------------------------
@@ -91,6 +91,62 @@ def detect_facecam(seg_path: Path, start: float, duration: float, models_dir: Pa
     return faces.guess_facecam(dets, [f for _, f in frames][::2])
 
 
+# ---- edit state ------------------------------------------------------------------
+def edit_state(cfg, clip: dict) -> dict:
+    """The clip's editable settings with defaults filled in."""
+    e = dict((clip.get("meta") or {}).get("edit") or {})
+    cap = {"style": cfg.render.caption_style, "position": cfg.render.caption_position, **(e.get("captions") or {})}
+    return {"captions": cap, "texts": list(e.get("texts") or []), "crop": e.get("crop")}
+
+
+def clip_words(cfg, paths: JobPaths, clip: dict) -> tuple[list[dict], str]:
+    """(words, source) for the clip's captions: corrected/accurate words if present,
+    otherwise the fast-pass transcript."""
+    m = clip.get("meta") or {}
+    start, end = float(clip["start_s"]), float(clip["end_s"])
+    if m.get("words"):
+        ws = [w for w in m["words"] if w["end"] > start and w["start"] < end]
+        return ws, m.get("words_source", "accurate")
+    if not paths.transcript.exists():
+        return [], "none"
+    tr = json.loads(paths.transcript.read_text(encoding="utf-8"))
+    return captions.words_from_transcript(tr, start, end), "fast"
+
+
+def accurate_words(cfg, system, db, job: dict, clip: dict, paths: JobPaths,
+                   cancel: threading.Event | None = None,
+                   on_progress: Callable[[float, str], None] | None = None) -> dict:
+    """Second, accurate transcription of just this clip (plus the trim padding) with the
+    caption model. Skipped if the words were corrected by hand."""
+    m = clip.get("meta") or {}
+    if m.get("words_source") == "edited":
+        return clip
+    tc = cfg.transcribe
+    name = tc.caption_model.for_device(system.device)
+    pad = cfg.download.segment_padding
+    a = max(0.0, float(clip["start_s"]) - pad)
+    b = float(clip["end_s"]) + pad
+    if m.get("words_source") == f"accurate:{name}" and m.get("words_range", [1e9, 0])[0] <= a + 0.5 \
+            and m.get("words_range", [1e9, 0])[1] >= b - 0.5:
+        return clip
+    model_path = whisper.ensure_model(name, cfg.paths.models_dir, tc.model_source,
+                                      on_progress=on_progress, cancel=cancel)
+    if on_progress:
+        on_progress(0, f"Accurate captions ({name})")
+    model, _ = whisper.load_model(model_path, system.device)
+    tr = json.loads(paths.transcript.read_text(encoding="utf-8")) if paths.transcript.exists() else {}
+    offset = float(tr.get("offset") or (job.get("meta") or {}).get("audio_offset") or 0)
+    audio = whisper.read_wav(paths.audio, a - offset, b - offset)
+    lang = tr.get("language") or tc.language
+    segs, _, _ = whisper.transcribe_array(model, audio, lang, offset=a, beam_size=tc.caption_beam_size,
+                                         cancel=cancel)
+    words = [{"start": w["start"], "end": w["end"], "word": w["word"].strip()}
+             for s in segs for w in s["words"] if w["word"].strip()]
+    meta = {**m, "words": words, "words_source": f"accurate:{name}", "words_range": [a, b]}
+    db.update_clip(clip["id"], meta=meta)
+    return db.get_clip(clip["id"])  # type: ignore[return-value]
+
+
 # ---- rendering ------------------------------------------------------------------
 def choose_layout(clip: dict, preset: dict, default: str) -> str:
     meta = clip.get("meta") or {}
@@ -117,7 +173,10 @@ def render_preview(cfg, system, db, job: dict, clip: dict, paths: JobPaths, *, l
     key = preset_key(job)
     preset = get_preset(cfg.paths.data_dir, key)
     layout = layout or choose_layout(clip, preset, cfg.render.default_layout)
+    edit = edit_state(cfg, clip)
     if layout == "split" and not preset.get("facecam"):
+        layout = "blur"
+    if layout == "crop" and not edit["crop"]:
         layout = "blur"
     track = None
     if layout == "face":
@@ -129,13 +188,25 @@ def render_preview(cfg, system, db, job: dict, clip: dict, paths: JobPaths, *, l
     clips_dir = paths.clips_dir
     clips_dir.mkdir(exist_ok=True)
     out = clips_dir / (f"{clip['id']:04d}_final.mp4" if final else f"{clip['id']:04d}_preview.mp4")
+    # captions + text overlays -> one .ass file
+    style = edit["captions"].get("style")
+    style = None if style in (None, "", "none") else style
+    words, _ = clip_words(cfg, paths, clip) if style else ([], "none")
+    ass_path = None
+    if style or edit["texts"]:
+        ass_path = clips_dir / f"{clip['id']:04d}.ass"
+        ass_path.write_text(captions.build_ass(words, start, end, style=style,
+                                               position=float(edit["captions"].get("position") or 0.62),
+                                               texts=edit["texts"]), encoding="utf-8")
     with video.render_lock:
         video.render(src, seg["t0"], start, end, out, layout=layout,
                      size=video.FINAL if final else video.PREVIEW, encoder=system.encoder,
                      loudness=cfg.render.loudness_lufs, src_w=info["width"], src_h=info["height"],
                      facecam=preset.get("facecam"), gameplay=preset.get("gameplay"), face_track=track,
+                     crop=edit["crop"], subtitles=ass_path, fonts_dir=captions.FONTS_DIR,
                      final=final, cancel=cancel, log=log, on_progress=on_progress)
-    meta = {**(clip.get("meta") or {}), "rendered_layout": layout, "rendered_at": time.time()}
+    meta = {**(clip.get("meta") or {}), "rendered_layout": layout,
+            ("final_rendered_at" if final else "rendered_at"): time.time()}
     fields = {"meta": meta, "layout": layout}
     fields["final_path" if final else "preview_path"] = str(out)
     db.update_clip(clip["id"], **fields)

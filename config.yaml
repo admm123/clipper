@@ -31,7 +31,7 @@ transcribe:
   # Two passes: a fast model over the whole VOD (for scoring),
   # then an accurate model only over the chosen clips (for captions).
   fast_model:     {cpu: small,  cuda: large-v3-turbo}
-  caption_model:  {cpu: medium, cuda: large-v3}
+  caption_model:  {cpu: small,  cuda: large-v3}   # medium is more accurate but ~3x slower on CPU
   language: null         # null = auto-detect (German and English both work)
   model_source: modelscope    # huggingface (official) | modelscope (mirror, if huggingface.co is blocked)
   chunk_minutes: 10      # progress is saved per chunk, so a crash at hour 2 doesn't restart from zero
@@ -64,3 +64,5 @@ render:
   loudness_lufs: -14
   default_layout: auto   # auto (split if a facecam is known, else blur) | blur | split | face
   detect_facecam: true   # guess the facecam box from face positions; adjust it in Highlights
+  caption_style: bold    # bold | clean | boxed | tall | none   (changeable per clip in the editor)
+  caption_position: 0.62 # vertical centre of the captions: 0 = top, 1 = bottom

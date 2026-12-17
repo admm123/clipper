@@ -28,6 +28,7 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
 | `score`       | `candidates.json`                               | 3     |
 | `fetch_video` | `segments/` (video only around candidates)      | 4     |
 | `render`      | `clips/` previews (9:16 + captions)             | 4–5   |
+| export (button) | `exports/<date>/<stream>/NN_title.mp4` + `.txt` | 6   |
 
 **Phase 1 notes**
 - Twitch chat and viewer clips come from Twitch's own GraphQL API (`clipper/twitch.py`), not
@@ -66,14 +67,31 @@ so a failed step can be resumed or rerun alone (hover a step → ↻).
   `presets.json`), **follow face** (OpenCV YuNet, smoothed with a dead zone).
 - YouTube needs a JavaScript runtime or it throttles downloads; `deno` is installed as a dependency.
 
+**Phase 5 notes (captions)**
+- Previews get word-by-word captions right away from the quick transcript; the word being spoken
+  is highlighted. Four styles (Bold, Clean, Boxed, Tall) use fonts bundled in `clipper/fonts/`
+  (SIL Open Font License), so they look the same on every machine.
+- The accurate model (`transcribe.caption_model`, default `small` on CPU, `large-v3` on GPU) re-transcribes
+  only the clips you export, or one clip when you click **Make accurate captions** (~1 min on CPU).
+- Words you correct by hand are never overwritten.
+
+**Phase 6 notes (review, edit, export)**
+- In **Highlights**: ✓ Approve / ✕ Reject / ✎ Edit per clip. Keys: ↑ ↓ select, A approve, R reject,
+  E edit, Space play.
+- **Edit** opens the clip editor: title; trim start/end (within the downloaded video); layout incl.
+  **Crop (fill the screen)**, a 9:16 window you place, and a crop for the blurred layout; caption style,
+  height and word fixes; **text on screen** (font, size, colour, outline/box, from–to seconds,
+  drag it on the video). **Save & re-render** shows the result in ~10–20 s.
+- **Export approved** renders each approved clip at 1080×1920, 60 fps, −14 LUFS into
+  `exports/<date>/<stream>/`, with a `.txt` next to it (title, description, hashtags; written by
+  the local LLM when Ollama runs, otherwise from the clip title and transcript).
+
 **Settings**: click **Settings** in the header to change folders, models, language, scoring weights,
 LLM and more. Changes are written to `config.yaml` (comments kept). Most apply immediately;
 folders, device, encoder and port need a restart, which the Settings page can do.
 
 **Where files go**: everything is under `paths.data_dir` in `config.yaml` (default: this folder).
 Set it to e.g. `~/clipper-data` or `D:\Clipper` (Windows paths work under WSL).
-
-Captions are re-transcribed per clip with the accurate model (two-pass). Exports go to `exports/<date>/`.
 
 ## Status
 
@@ -82,5 +100,5 @@ Captions are re-transcribed per clip with the accurate model (two-pass). Exports
 - [x] Phase 2: transcription (chunked + resumable, word timestamps, searchable transcript with audio playback)
 - [x] Phase 3: highlight detection (chat, viewer clips, loudness, optional local LLM; Highlights view)
 - [x] Phase 4: video sections + vertical 9:16 previews (blur / split screen / face-follow)
-- [ ] Phase 5: captions
-- [ ] Phase 6: review UI + export
+- [x] Phase 5: captions (word highlight, 4 styles, accurate second pass, word fixes)
+- [x] Phase 6: review (approve/reject, keyboard), clip editor (trim, crop, text on screen), export

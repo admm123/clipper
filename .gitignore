@@ -6,3 +6,4 @@ exports/
 clipper.db*
 .graphify/
 models/
+presets.json

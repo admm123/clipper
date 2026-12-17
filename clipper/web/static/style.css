@@ -147,3 +147,52 @@ textarea { width: 100%; font: inherit; font-size: 12.5px; color: var(--text); ba
 #fc-stage { position: relative; user-select: none; touch-action: none; cursor: crosshair; line-height: 0; }
 #fc-img { width: 100%; border-radius: 6px; }
 .fc-box { position: absolute; pointer-events: none; background: #ffffff10; }
+/* review */
+.hl-row { cursor: default; }
+.hl-row.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
+.hl-row.st-approved { border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
+.hl-row.st-rejected { opacity: .5; }
+.pill { font-size: 11px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); color: var(--muted); text-align: center; }
+.pill.st-approved { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
+.pill.st-rejected { color: var(--err); border-color: color-mix(in srgb, var(--err) 50%, transparent); }
+button.ok { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+button.bad { border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+button:disabled { opacity: .5; cursor: default; }
+.hl-actions button { font-size: 12px; padding: 4px 8px; }
+#hl-export-status { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* editor */
+#ed-dialog { width: min(1100px, 97vw); max-height: 94vh; }
+.ed-body { display: flex; gap: 18px; align-items: flex-start; }
+.ed-left { flex: none; width: 320px; display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; }
+#ed-stage { position: relative; width: 320px; aspect-ratio: 9 / 16; background: #000; border-radius: 8px; overflow: hidden; }
+#ed-video { width: 100%; height: 100%; object-fit: contain; display: block; }
+#ed-overlay { position: absolute; inset: 0; pointer-events: none; }
+#ed-overlay > * { pointer-events: auto; }
+.ov-text { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; cursor: move; line-height: 1.1; opacity: .55;
+           -webkit-text-stroke: 1px #000; text-shadow: 0 0 3px #000; padding: 0 4px; outline: 1px dashed #fff8; }
+.ov-text.box { background: #000b; -webkit-text-stroke: 0; text-shadow: none; padding: 2px 8px; }
+.ov-text.plain { -webkit-text-stroke: 0; text-shadow: none; }
+.cap-line { position: absolute; left: 6%; right: 6%; border-top: 2px dashed #facc15aa; cursor: ns-resize;
+            font-size: 10px; color: #facc15; text-align: right; padding-top: 1px; }
+.ed-right { flex: 1; min-width: 0; overflow-y: auto; max-height: 80vh; padding-right: 4px; }
+.ed-right section { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.ed-right h3 { margin: 0 0 8px; font-size: 13px; }
+.row.tight { margin-top: 6px; align-items: center; flex-wrap: wrap; }
+.trim { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.trim span { width: 40px; color: var(--muted); font-size: 12px; }
+.trim b { min-width: 90px; text-align: center; font-variant-numeric: tabular-nums; }
+.trim button { padding: 3px 8px; font-size: 12px; }
+#ed-dialog select, #ed-dialog input[type=number] { width: auto; }
+.words { display: flex; flex-wrap: wrap; gap: 4px; max-height: 180px; overflow-y: auto; margin-top: 6px; }
+.words input { width: auto; padding: 2px 5px; font-size: 13px; border-radius: 4px; }
+.text-row { border-top: 1px solid var(--line); padding: 8px 0; }
+.text-row:first-child { border-top: 0; padding-top: 0; }
+.t-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.t-opts input[type=number] { width: 64px; padding: 4px 6px; }
+.t-opts input[type=color] { width: 36px; height: 30px; padding: 2px; }
+.t-opts select { padding: 4px 6px; font-size: 12px; }
+#crop-dialog { width: min(1000px, 96vw); }
+#crop-stage { position: relative; user-select: none; touch-action: none; cursor: crosshair; line-height: 0; }
+#crop-img { width: 100%; border-radius: 6px; }
+.fc-box.crop { border: 2px solid #facc15; box-shadow: 0 0 0 9999px #0008; }
+@media (max-width: 800px) { .ed-body { flex-direction: column; } .ed-left { position: static; } }

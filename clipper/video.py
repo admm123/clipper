@@ -112,13 +112,26 @@ def _even(x: float) -> int:
     return max(2, int(round(x / 2)) * 2)
 
 
-def blur_filter(W: int, H: int) -> str:
-    """Whole 16:9 frame in the middle, blurred zoomed copy behind it."""
-    return (f"[0:v]split=2[bgsrc][fgsrc];"
+def _crop_expr(box: list[float] | None, src_w: int, src_h: int) -> str:
+    if not box:
+        return ""
+    x, y, w, h = box
+    return f"crop={_even(w * src_w)}:{_even(h * src_h)}:{int(x * src_w)}:{int(y * src_h)},"
+
+
+def blur_filter(W: int, H: int, crop: str = "") -> str:
+    """The (optionally cropped) frame in the middle, a blurred zoomed copy behind it."""
+    return (f"[0:v]{crop}split=2[bgsrc][fgsrc];"
             f"[bgsrc]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,"
             f"crop={W // 4}:{H // 4},boxblur=8:2,scale={W}:{H},eq=brightness=-0.08[bg];"
             f"[fgsrc]scale={W}:-2[fg];"
             f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]")
+
+
+def fill_filter(W: int, H: int, crop: str) -> str:
+    """A user-placed window (ideally 9:16) scaled to fill the whole frame."""
+    return (f"[0:v]{crop}scale={W}:{H}:force_original_aspect_ratio=increase,"
+            f"crop={W}:{H},setsar=1[v]")
 
 
 def face_filter(W: int, H: int, src_w: int, src_h: int, cmd_file: Path) -> str:
@@ -168,6 +181,7 @@ def render(src: Path, src_t0: float, start: float, end: float, out: Path, *, lay
            size: tuple[int, int], encoder: str, loudness: float, src_w: int, src_h: int,
            facecam: list[float] | None = None, gameplay: list[float] | None = None,
            face_track: list[tuple[float, float]] | None = None, subtitles: Path | None = None,
+           crop: list[float] | None = None, fonts_dir: Path | None = None,
            final: bool = False, cancel: threading.Event | None = None,
            log: Callable[[str], None] | None = None,
            on_progress: Callable[[float], None] | None = None) -> None:
@@ -176,15 +190,19 @@ def render(src: Path, src_t0: float, start: float, end: float, out: Path, *, lay
     ss = max(0.0, start - src_t0)
     if layout == "split" and facecam:
         graph = split_filter(W, H, src_w, src_h, facecam, gameplay)
+    elif layout == "crop" and crop:
+        graph = fill_filter(W, H, _crop_expr(crop, src_w, src_h))
     elif layout == "face" and face_track:
         cmd_file = out.with_suffix(".cmds.txt")
         cmd_file.write_text(face_commands(face_track, src_w, src_h, W, H))
         graph = face_filter(W, H, src_w, src_h, cmd_file)
     else:
-        graph = blur_filter(W, H)
+        graph = blur_filter(W, H, _crop_expr(crop, src_w, src_h))
     if subtitles:
-        sub = str(subtitles).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-        graph = graph[:-3] + f"[pre];[pre]subtitles='{sub}'[v]"
+        def q(p: Path) -> str:
+            return str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        opt = f"filename='{q(subtitles)}'" + (f":fontsdir='{q(fonts_dir)}'" if fonts_dir else "")
+        graph = graph[:-3] + f"[pre];[pre]subtitles={opt}[v]"
     fps = 60 if final else 30
     graph += f";[v]fps=fps='min(source_fps,{fps})'[vo]"
     afilter = f"loudnorm=I={loudness}:TP=-1.5:LRA=11,aresample=48000"
