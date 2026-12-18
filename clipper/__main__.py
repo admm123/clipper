@@ -4,12 +4,38 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import threading
 import webbrowser
 from pathlib import Path
 
-import uvicorn
+
+def _ensure_cuda_libs() -> None:
+    """Put pip-installed NVIDIA libraries (cuBLAS, cuDNN) on LD_LIBRARY_PATH.
+
+    faster-whisper needs them on GPU. The loader reads LD_LIBRARY_PATH only when a
+    process starts, so if they are missing from it we set it and restart ourselves once.
+    Does nothing on machines without the nvidia-* pip packages (e.g. CPU only)."""
+    try:
+        import nvidia.cublas.lib
+        import nvidia.cudnn.lib
+    except ImportError:
+        return
+    # namespace packages in newer wheels: no __file__, so use __path__
+    dirs = [list(m.__path__)[0] for m in (nvidia.cublas.lib, nvidia.cudnn.lib)]
+    current = os.environ.get("LD_LIBRARY_PATH", "")
+    missing = [d for d in dirs if d not in current.split(":")]
+    if not missing or os.environ.get("CLIPPER_CUDA_REEXEC"):
+        return
+    os.environ["LD_LIBRARY_PATH"] = ":".join(missing + ([current] if current else []))
+    os.environ["CLIPPER_CUDA_REEXEC"] = "1"   # guard: never loop
+    os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+
+
+_ensure_cuda_libs()
+
+import uvicorn  # noqa: E402
 
 from . import __version__
 from .config import load_config
